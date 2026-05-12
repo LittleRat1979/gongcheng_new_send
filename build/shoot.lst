@@ -1,0 +1,837 @@
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cc6TwY4x.s 			page 1
+
+
+   1              		.cpu cortex-m7
+   2              		.arch armv7e-m
+   3              		.fpu fpv5-d16
+   4              		.eabi_attribute 28, 1
+   5              		.eabi_attribute 20, 1
+   6              		.eabi_attribute 21, 1
+   7              		.eabi_attribute 23, 3
+   8              		.eabi_attribute 24, 1
+   9              		.eabi_attribute 25, 1
+  10              		.eabi_attribute 26, 1
+  11              		.eabi_attribute 30, 1
+  12              		.eabi_attribute 34, 1
+  13              		.eabi_attribute 18, 4
+  14              		.file	"shoot.c"
+  15              		.text
+  16              	.Ltext0:
+  17              		.cfi_sections	.debug_frame
+  18              		.file 1 "application/shoot/shoot.c"
+  19              		.section	.rodata.ShootInit.str1.4,"aMS",%progbits,1
+  20              		.align	2
+  21              	.LC0:
+  22 0000 73686F6F 		.ascii	"shoot_feed\000"
+  22      745F6665 
+  22      656400
+  23 000b 00       		.align	2
+  24              	.LC1:
+  25 000c 73686F6F 		.ascii	"shoot_cmd\000"
+  25      745F636D 
+  25      6400
+  26 0016 0000     		.align	2
+  27              	.LC2:
+  28 0018 63686173 		.ascii	"chassis_feed\000"
+  28      7369735F 
+  28      66656564 
+  28      00
+  29              		.section	.text.ShootInit,"ax",%progbits
+  30              		.align	1
+  31              		.global	ShootInit
+  32              		.syntax unified
+  33              		.thumb
+  34              		.thumb_func
+  36              	ShootInit:
+  37              	.LFB397:
+   1:application/shoot/shoot.c **** #include "shoot.h"
+   2:application/shoot/shoot.c **** #include "robot_def.h"
+   3:application/shoot/shoot.c **** 
+   4:application/shoot/shoot.c **** #include "dji_motor.h"
+   5:application/shoot/shoot.c **** #include "message_center.h"
+   6:application/shoot/shoot.c **** #include "bsp_dwt.h"
+   7:application/shoot/shoot.c **** #include "general_def.h"
+   8:application/shoot/shoot.c **** #include "servo_motor.h"
+   9:application/shoot/shoot.c **** /* 对于双发射机构的机器人,将下面的数据封装成结构体即可,生成两份shoot�
+  10:application/shoot/shoot.c **** static DJIMotorInstance *friction_l, *friction_r, *loader; // 拨盘电机
+  11:application/shoot/shoot.c **** // static servo_instance *lid; 需要增加弹舱盖
+  12:application/shoot/shoot.c **** static Subscriber_t *chassis_feed_sub; // 底盘反馈信息订阅者
+  13:application/shoot/shoot.c **** static Chassis_Upload_Data_s chassis_fetch_data; // 从底盘应用接收的反馈信息信息,底�
+  14:application/shoot/shoot.c **** static Publisher_t *shoot_pub;
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cc6TwY4x.s 			page 2
+
+
+  15:application/shoot/shoot.c **** static Shoot_Ctrl_Cmd_s shoot_cmd_recv; // 来自cmd的发射控制信息
+  16:application/shoot/shoot.c **** static Subscriber_t *shoot_sub;
+  17:application/shoot/shoot.c **** static Shoot_Upload_Data_s shoot_feedback_data; // 来自cmd的发射控制信息
+  18:application/shoot/shoot.c **** static ServoInstance *servo;
+  19:application/shoot/shoot.c **** // dwt定时,计算冷却用
+  20:application/shoot/shoot.c **** static float hibernate_time = 0, dead_time = 0;
+  21:application/shoot/shoot.c **** 
+  22:application/shoot/shoot.c **** void ShootInit()
+  23:application/shoot/shoot.c **** {
+  38              		.loc 1 23 1 view -0
+  39              		.cfi_startproc
+  40              		@ args = 0, pretend = 0, frame = 0
+  41              		@ frame_needed = 0, uses_anonymous_args = 0
+  42 0000 08B5     		push	{r3, lr}
+  43              	.LCFI0:
+  44              		.cfi_def_cfa_offset 8
+  45              		.cfi_offset 3, -8
+  46              		.cfi_offset 14, -4
+  24:application/shoot/shoot.c ****     /*
+  25:application/shoot/shoot.c ****     Servo_Init_Config_s servo_conf = {
+  26:application/shoot/shoot.c ****         .pwm_init_config = {.htim = &htim1,
+  27:application/shoot/shoot.c ****             .channel = TIM_CHANNEL_1,
+  28:application/shoot/shoot.c ****             .dutyratio = 0,
+  29:application/shoot/shoot.c ****             .period = 20000-1
+  30:application/shoot/shoot.c ****         },
+  31:application/shoot/shoot.c ****         .servo_id = 1,
+  32:application/shoot/shoot.c ****         .servo_type = PWM_Servo
+  33:application/shoot/shoot.c ****     };
+  34:application/shoot/shoot.c ****     servo = ServoInit(&servo_conf);
+  35:application/shoot/shoot.c ****     // 左摩擦轮
+  36:application/shoot/shoot.c ****     Motor_Init_Config_s friction_config = {
+  37:application/shoot/shoot.c ****         .can_init_config = {
+  38:application/shoot/shoot.c ****             .can_handle = &hcan3,
+  39:application/shoot/shoot.c ****         },
+  40:application/shoot/shoot.c ****         .controller_param_init_config = {
+  41:application/shoot/shoot.c ****             .speed_PID = {
+  42:application/shoot/shoot.c ****                 .Kp = 20, // 20
+  43:application/shoot/shoot.c ****                 .Ki = 0, // 1
+  44:application/shoot/shoot.c ****                 .Kd = 0,
+  45:application/shoot/shoot.c ****                 .Improve = PID_Integral_Limit,
+  46:application/shoot/shoot.c ****                 .IntegralLimit = 10000,
+  47:application/shoot/shoot.c ****                 .MaxOut = 15000,
+  48:application/shoot/shoot.c ****                 .MaxOut_ = -15000,
+  49:application/shoot/shoot.c ****                 .DeadBand = 0
+  50:application/shoot/shoot.c ****             },
+  51:application/shoot/shoot.c ****             .current_PID = { 
+  52:application/shoot/shoot.c ****                 .Kp = 1.1, // 0.7
+  53:application/shoot/shoot.c ****                 .Ki = 0, // 0.1
+  54:application/shoot/shoot.c ****                 .Kd = 0,
+  55:application/shoot/shoot.c ****                 .Improve = PID_Integral_Limit,
+  56:application/shoot/shoot.c ****                 .IntegralLimit = 10000,
+  57:application/shoot/shoot.c ****                 .MaxOut = 15000,
+  58:application/shoot/shoot.c ****                 .MaxOut_ = -15000
+  59:application/shoot/shoot.c ****             },
+  60:application/shoot/shoot.c ****         },
+  61:application/shoot/shoot.c ****         .controller_setting_init_config = {
+  62:application/shoot/shoot.c ****             .angle_feedback_source = MOTOR_FEED,
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cc6TwY4x.s 			page 3
+
+
+  63:application/shoot/shoot.c ****             .speed_feedback_source = MOTOR_FEED,
+  64:application/shoot/shoot.c ****             .outer_loop_type = SPEED_LOOP,
+  65:application/shoot/shoot.c ****             .close_loop_type = SPEED_LOOP | CURRENT_LOOP,
+  66:application/shoot/shoot.c ****             .motor_reverse_flag = MOTOR_DIRECTION_NORMAL,
+  67:application/shoot/shoot.c ****         },
+  68:application/shoot/shoot.c ****         .motor_type = M3508};
+  69:application/shoot/shoot.c ****     friction_config.can_init_config.tx_id = 2,
+  70:application/shoot/shoot.c ****     friction_l = DJIMotorInit(&friction_config);
+  71:application/shoot/shoot.c **** 
+  72:application/shoot/shoot.c ****     friction_config.can_init_config.tx_id = 1; // 右摩擦轮,改txid和方向就行
+  73:application/shoot/shoot.c ****     friction_config.controller_setting_init_config.motor_reverse_flag = MOTOR_DIRECTION_REVERSE;
+  74:application/shoot/shoot.c ****     friction_r = DJIMotorInit(&friction_config);
+  75:application/shoot/shoot.c **** 
+  76:application/shoot/shoot.c ****     // 拨盘电机
+  77:application/shoot/shoot.c ****     Motor_Init_Config_s loader_config = {
+  78:application/shoot/shoot.c ****         .can_init_config = {
+  79:application/shoot/shoot.c ****             .can_handle = &hcan3,
+  80:application/shoot/shoot.c ****             .tx_id = 3,
+  81:application/shoot/shoot.c ****         },
+  82:application/shoot/shoot.c ****         .controller_param_init_config = {
+  83:application/shoot/shoot.c ****             .angle_PID = {
+  84:application/shoot/shoot.c ****                 // 如果启用位置环来控制发弹,需要较大的I值保证输出力矩的线
+  85:application/shoot/shoot.c ****                 .Kp = 1000, // 10
+  86:application/shoot/shoot.c ****                 .Ki = 0,
+  87:application/shoot/shoot.c ****                 .Kd = 0,
+  88:application/shoot/shoot.c ****                 .MaxOut = 10000,
+  89:application/shoot/shoot.c ****                 .MaxOut_ = -10000
+  90:application/shoot/shoot.c ****             },
+  91:application/shoot/shoot.c ****             .speed_PID = {
+  92:application/shoot/shoot.c ****                 .Kp = 10, // 10
+  93:application/shoot/shoot.c ****                 .Ki = 0, // 1
+  94:application/shoot/shoot.c ****                 .Kd = 0,
+  95:application/shoot/shoot.c ****                 .Improve = PID_Integral_Limit | PID_ErrorHandle,
+  96:application/shoot/shoot.c ****                 .IntegralLimit = 5000,
+  97:application/shoot/shoot.c ****                 .MaxOut = 7000,
+  98:application/shoot/shoot.c ****                 .MaxOut_ = -7000
+  99:application/shoot/shoot.c ****             },
+ 100:application/shoot/shoot.c ****             .current_PID = {
+ 101:application/shoot/shoot.c ****                 .Kp = 0.7, // 0.7
+ 102:application/shoot/shoot.c ****                 .Ki = 0, // 0.1
+ 103:application/shoot/shoot.c ****                 .Kd = 0,
+ 104:application/shoot/shoot.c ****                 .Improve = PID_Integral_Limit,
+ 105:application/shoot/shoot.c ****                 .IntegralLimit = 5000,
+ 106:application/shoot/shoot.c ****                 .MaxOut = 7000,
+ 107:application/shoot/shoot.c ****                 .MaxOut_ = -7000
+ 108:application/shoot/shoot.c ****             },
+ 109:application/shoot/shoot.c ****         },
+ 110:application/shoot/shoot.c ****         .controller_setting_init_config = {
+ 111:application/shoot/shoot.c ****             .angle_feedback_source = MOTOR_FEED, .speed_feedback_source = MOTOR_FEED,
+ 112:application/shoot/shoot.c ****             .outer_loop_type = SPEED_LOOP, // 初始化成SPEED_LOOP,让拨盘停在原地,防止�
+ 113:application/shoot/shoot.c ****             .close_loop_type = CURRENT_LOOP | SPEED_LOOP | ANGLE_LOOP,
+ 114:application/shoot/shoot.c ****             .motor_reverse_flag = MOTOR_DIRECTION_NORMAL, // 注意方向设置为拨盘的拨出�
+ 115:application/shoot/shoot.c ****         },
+ 116:application/shoot/shoot.c ****         .motor_type = M2006 // 英雄使用m3508
+ 117:application/shoot/shoot.c ****     };
+ 118:application/shoot/shoot.c ****     loader = DJIMotorInit(&loader_config);
+ 119:application/shoot/shoot.c **** */
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cc6TwY4x.s 			page 4
+
+
+ 120:application/shoot/shoot.c ****     shoot_pub = PubRegister("shoot_feed", sizeof(Shoot_Upload_Data_s));
+  47              		.loc 1 120 5 view .LVU1
+  48              		.loc 1 120 17 is_stmt 0 view .LVU2
+  49 0002 0B21     		movs	r1, #11
+  50 0004 0848     		ldr	r0, .L3
+  51 0006 FFF7FEFF 		bl	PubRegister
+  52              	.LVL0:
+  53              		.loc 1 120 15 discriminator 1 view .LVU3
+  54 000a 084B     		ldr	r3, .L3+4
+  55 000c 1860     		str	r0, [r3]
+ 121:application/shoot/shoot.c ****     shoot_sub = SubRegister("shoot_cmd", sizeof(Shoot_Ctrl_Cmd_s));
+  56              		.loc 1 121 5 is_stmt 1 view .LVU4
+  57              		.loc 1 121 17 is_stmt 0 view .LVU5
+  58 000e 0B21     		movs	r1, #11
+  59 0010 0748     		ldr	r0, .L3+8
+  60 0012 FFF7FEFF 		bl	SubRegister
+  61              	.LVL1:
+  62              		.loc 1 121 15 discriminator 1 view .LVU6
+  63 0016 074B     		ldr	r3, .L3+12
+  64 0018 1860     		str	r0, [r3]
+ 122:application/shoot/shoot.c ****     chassis_feed_sub = SubRegister("chassis_feed", sizeof(Chassis_Upload_Data_s));
+  65              		.loc 1 122 5 is_stmt 1 view .LVU7
+  66              		.loc 1 122 24 is_stmt 0 view .LVU8
+  67 001a 0421     		movs	r1, #4
+  68 001c 0648     		ldr	r0, .L3+16
+  69 001e FFF7FEFF 		bl	SubRegister
+  70              	.LVL2:
+  71              		.loc 1 122 22 discriminator 1 view .LVU9
+  72 0022 064B     		ldr	r3, .L3+20
+  73 0024 1860     		str	r0, [r3]
+ 123:application/shoot/shoot.c **** }
+  74              		.loc 1 123 1 view .LVU10
+  75 0026 08BD     		pop	{r3, pc}
+  76              	.L4:
+  77              		.align	2
+  78              	.L3:
+  79 0028 00000000 		.word	.LC0
+  80 002c 00000000 		.word	shoot_pub
+  81 0030 0C000000 		.word	.LC1
+  82 0034 00000000 		.word	shoot_sub
+  83 0038 18000000 		.word	.LC2
+  84 003c 00000000 		.word	chassis_feed_sub
+  85              		.cfi_endproc
+  86              	.LFE397:
+  88              		.section	.text.ShootTask,"ax",%progbits
+  89              		.align	1
+  90              		.global	ShootTask
+  91              		.syntax unified
+  92              		.thumb
+  93              		.thumb_func
+  95              	ShootTask:
+  96              	.LFB398:
+ 124:application/shoot/shoot.c **** 
+ 125:application/shoot/shoot.c **** /* 机器人发射机构控制核心任务 */
+ 126:application/shoot/shoot.c **** void ShootTask()
+ 127:application/shoot/shoot.c **** {
+  97              		.loc 1 127 1 is_stmt 1 view -0
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cc6TwY4x.s 			page 5
+
+
+  98              		.cfi_startproc
+  99              		@ args = 0, pretend = 0, frame = 0
+ 100              		@ frame_needed = 0, uses_anonymous_args = 0
+ 101 0000 10B5     		push	{r4, lr}
+ 102              	.LCFI1:
+ 103              		.cfi_def_cfa_offset 8
+ 104              		.cfi_offset 4, -8
+ 105              		.cfi_offset 14, -4
+ 106 0002 2DED028B 		vpush.64	{d8}
+ 107              	.LCFI2:
+ 108              		.cfi_def_cfa_offset 16
+ 109              		.cfi_offset 80, -16
+ 110              		.cfi_offset 81, -12
+ 128:application/shoot/shoot.c ****     // 从cmd获取控制数据
+ 129:application/shoot/shoot.c ****     SubGetMessage(shoot_sub, &shoot_cmd_recv);
+ 111              		.loc 1 129 5 view .LVU12
+ 112 0006 824C     		ldr	r4, .L26+8
+ 113 0008 2146     		mov	r1, r4
+ 114 000a 824B     		ldr	r3, .L26+12
+ 115 000c 1868     		ldr	r0, [r3]
+ 116 000e FFF7FEFF 		bl	SubGetMessage
+ 117              	.LVL3:
+ 130:application/shoot/shoot.c ****     SubGetMessage(chassis_feed_sub, (void *)&chassis_fetch_data);
+ 118              		.loc 1 130 5 view .LVU13
+ 119 0012 8149     		ldr	r1, .L26+16
+ 120 0014 814B     		ldr	r3, .L26+20
+ 121 0016 1868     		ldr	r0, [r3]
+ 122 0018 FFF7FEFF 		bl	SubGetMessage
+ 123              	.LVL4:
+ 131:application/shoot/shoot.c ****     ServoSetAngle(servo, 6 * (shoot_cmd_recv.lid_mode));
+ 124              		.loc 1 131 5 view .LVU14
+ 125              		.loc 1 131 45 is_stmt 0 view .LVU15
+ 126 001c E378     		ldrb	r3, [r4, #3]	@ zero_extendqisi2
+ 127              		.loc 1 131 28 view .LVU16
+ 128 001e 03EB4303 		add	r3, r3, r3, lsl #1
+ 129 0022 5A00     		lsls	r2, r3, #1
+ 130              		.loc 1 131 5 view .LVU17
+ 131 0024 07EE902A 		vmov	s15, r2	@ int
+ 132 0028 B8EEE70A 		vcvt.f32.s32	s0, s15
+ 133 002c 0020     		movs	r0, #0
+ 134 002e FFF7FEFF 		bl	ServoSetAngle
+ 135              	.LVL5:
+ 132:application/shoot/shoot.c ****     // 对shoot mode等于SHOOT_STOP的情况特殊处理,直接停止所有电机(紧急停止)
+ 133:application/shoot/shoot.c ****     if (shoot_cmd_recv.shoot_mode == SHOOT_OFF)
+ 136              		.loc 1 133 5 is_stmt 1 view .LVU18
+ 137              		.loc 1 133 23 is_stmt 0 view .LVU19
+ 138 0032 2378     		ldrb	r3, [r4]	@ zero_extendqisi2
+ 139              		.loc 1 133 8 view .LVU20
+ 140 0034 ABB9     		cbnz	r3, .L6
+ 134:application/shoot/shoot.c ****     {
+ 135:application/shoot/shoot.c ****         DJIMotorStop(friction_l);
+ 141              		.loc 1 135 9 is_stmt 1 view .LVU21
+ 142 0036 0020     		movs	r0, #0
+ 143 0038 FFF7FEFF 		bl	DJIMotorStop
+ 144              	.LVL6:
+ 136:application/shoot/shoot.c ****         DJIMotorStop(friction_r);
+ 145              		.loc 1 136 9 view .LVU22
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cc6TwY4x.s 			page 6
+
+
+ 146 003c 0020     		movs	r0, #0
+ 147 003e FFF7FEFF 		bl	DJIMotorStop
+ 148              	.LVL7:
+ 137:application/shoot/shoot.c ****         DJIMotorStop(loader);
+ 149              		.loc 1 137 9 view .LVU23
+ 150 0042 0020     		movs	r0, #0
+ 151 0044 FFF7FEFF 		bl	DJIMotorStop
+ 152              	.LVL8:
+ 153              	.L7:
+ 138:application/shoot/shoot.c ****     }
+ 139:application/shoot/shoot.c ****     else // 恢复运行
+ 140:application/shoot/shoot.c ****     {
+ 141:application/shoot/shoot.c ****         DJIMotorEnable(friction_l);
+ 142:application/shoot/shoot.c ****         DJIMotorEnable(friction_r);
+ 143:application/shoot/shoot.c ****         DJIMotorEnable(loader);
+ 144:application/shoot/shoot.c ****     }
+ 145:application/shoot/shoot.c **** 
+ 146:application/shoot/shoot.c ****     // 如果上一次触发单发或3发指令的时间加上不应期仍然大于当前时间(尚
+ 147:application/shoot/shoot.c ****     // 单发模式主要提供给能量机关激活使用(以及英雄的射击大部分处于单�
+ 148:application/shoot/shoot.c ****     // if (hibernate_time + dead_time > DWT_GetTimeline_ms())
+ 149:application/shoot/shoot.c ****     //     return;
+ 150:application/shoot/shoot.c **** 
+ 151:application/shoot/shoot.c ****     // 若不在休眠状态,根据robotCMD传来的控制模式进行拨盘电机参考值设定�
+ 152:application/shoot/shoot.c ****     if (shoot_cmd_recv.friction_mode == FRICTION_ON)
+ 154              		.loc 1 152 5 view .LVU24
+ 155              		.loc 1 152 23 is_stmt 0 view .LVU25
+ 156 0048 714B     		ldr	r3, .L26+8
+ 157 004a 1B79     		ldrb	r3, [r3, #4]	@ zero_extendqisi2
+ 158              		.loc 1 152 8 view .LVU26
+ 159 004c 012B     		cmp	r3, #1
+ 160 004e 79D1     		bne	.L8
+ 153:application/shoot/shoot.c ****     {
+ 154:application/shoot/shoot.c ****         switch (shoot_cmd_recv.load_mode)
+ 161              		.loc 1 154 9 is_stmt 1 view .LVU27
+ 162              		.loc 1 154 31 is_stmt 0 view .LVU28
+ 163 0050 6F4B     		ldr	r3, .L26+8
+ 164 0052 9B78     		ldrb	r3, [r3, #2]	@ zero_extendqisi2
+ 165              		.loc 1 154 9 view .LVU29
+ 166 0054 042B     		cmp	r3, #4
+ 167 0056 74D8     		bhi	.L24
+ 168 0058 DFE803F0 		tbb	[pc, r3]
+ 169              	.L11:
+ 170 005c 0D       		.byte	(.L15-.L11)/2
+ 171 005d 6E       		.byte	(.L14-.L11)/2
+ 172 005e 17       		.byte	(.L13-.L11)/2
+ 173 005f 38       		.byte	(.L12-.L11)/2
+ 174 0060 55       		.byte	(.L10-.L11)/2
+ 175 0061 00       		.p2align 1
+ 176              	.L6:
+ 141:application/shoot/shoot.c ****         DJIMotorEnable(friction_r);
+ 177              		.loc 1 141 9 is_stmt 1 view .LVU30
+ 178 0062 0020     		movs	r0, #0
+ 179 0064 FFF7FEFF 		bl	DJIMotorEnable
+ 180              	.LVL9:
+ 142:application/shoot/shoot.c ****         DJIMotorEnable(loader);
+ 181              		.loc 1 142 9 view .LVU31
+ 182 0068 0020     		movs	r0, #0
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cc6TwY4x.s 			page 7
+
+
+ 183 006a FFF7FEFF 		bl	DJIMotorEnable
+ 184              	.LVL10:
+ 143:application/shoot/shoot.c ****     }
+ 185              		.loc 1 143 9 view .LVU32
+ 186 006e 0020     		movs	r0, #0
+ 187 0070 FFF7FEFF 		bl	DJIMotorEnable
+ 188              	.LVL11:
+ 189 0074 E8E7     		b	.L7
+ 190              	.L15:
+ 155:application/shoot/shoot.c ****         {
+ 156:application/shoot/shoot.c ****             // 停止拨盘
+ 157:application/shoot/shoot.c ****         case LOAD_STOP:
+ 158:application/shoot/shoot.c ****             DJIMotorOuterLoop(loader, SPEED_LOOP); // 切换到速度环
+ 191              		.loc 1 158 13 view .LVU33
+ 192 0076 0221     		movs	r1, #2
+ 193 0078 0020     		movs	r0, #0
+ 194 007a FFF7FEFF 		bl	DJIMotorOuterLoop
+ 195              	.LVL12:
+ 159:application/shoot/shoot.c ****             DJIMotorSetRef(loader, 0);             // 同时设定参考值为0,这样停止的速�
+ 196              		.loc 1 159 13 view .LVU34
+ 197 007e 9FED680A 		vldr.32	s0, .L26+24
+ 198 0082 0020     		movs	r0, #0
+ 199 0084 FFF7FEFF 		bl	DJIMotorSetRef
+ 200              	.LVL13:
+ 160:application/shoot/shoot.c ****             break;
+ 201              		.loc 1 160 13 view .LVU35
+ 202 0088 65E0     		b	.L16
+ 203              	.L13:
+ 161:application/shoot/shoot.c ****         // 单发模式,根据鼠标按下的时间,触发一次之后需要进入不响应输入�
+ 162:application/shoot/shoot.c ****         case LOAD_1_BULLET: // 激活能量机关/干扰对方用,英雄用
+ 163:application/shoot/shoot.c ****             if(dead_time++>300)
+ 204              		.loc 1 163 13 view .LVU36
+ 205              		.loc 1 163 25 is_stmt 0 view .LVU37
+ 206 008a 664B     		ldr	r3, .L26+28
+ 207 008c 93ED007A 		vldr.32	s14, [r3]
+ 208 0090 F7EE007A 		vmov.f32	s15, #1.0e+0
+ 209 0094 77EE277A 		vadd.f32	s15, s14, s15
+ 210 0098 C3ED007A 		vstr.32	s15, [r3]
+ 211              		.loc 1 163 15 view .LVU38
+ 212 009c DFED627A 		vldr.32	s15, .L26+32
+ 213 00a0 B4EEE77A 		vcmpe.f32	s14, s15
+ 214 00a4 F1EE10FA 		vmrs	APSR_nzcv, FPSCR
+ 215 00a8 55DD     		ble	.L16
+ 164:application/shoot/shoot.c ****             {
+ 165:application/shoot/shoot.c ****                 DJIMotorOuterLoop(loader, ANGLE_LOOP); // 切换到角度环
+ 216              		.loc 1 165 17 is_stmt 1 view .LVU39
+ 217 00aa 0421     		movs	r1, #4
+ 218 00ac 0020     		movs	r0, #0
+ 219 00ae FFF7FEFF 		bl	DJIMotorOuterLoop
+ 220              	.LVL14:
+ 166:application/shoot/shoot.c ****                 DJIMotorSetRef(loader, loader->measure.total_angle + ONE_BULLET_DELTA_ANGLE); // �
+ 221              		.loc 1 166 17 view .LVU40
+ 222              		.loc 1 166 55 is_stmt 0 view .LVU41
+ 223 00b2 0020     		movs	r0, #0
+ 224 00b4 90ED040A 		vldr.32	s0, [r0, #16]
+ 225              		.loc 1 166 17 view .LVU42
+ 226 00b8 DFED5C7A 		vldr.32	s15, .L26+36
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cc6TwY4x.s 			page 8
+
+
+ 227 00bc 30EE270A 		vadd.f32	s0, s0, s15
+ 228 00c0 FFF7FEFF 		bl	DJIMotorSetRef
+ 229              	.LVL15:
+ 167:application/shoot/shoot.c ****                 dead_time = 0;
+ 230              		.loc 1 167 17 is_stmt 1 view .LVU43
+ 231              		.loc 1 167 27 is_stmt 0 view .LVU44
+ 232 00c4 574B     		ldr	r3, .L26+28
+ 233 00c6 0022     		movs	r2, #0
+ 234 00c8 1A60     		str	r2, [r3]	@ float
+ 235 00ca 44E0     		b	.L16
+ 236              	.L12:
+ 168:application/shoot/shoot.c ****             }
+ 169:application/shoot/shoot.c ****             // hibernate_time = DWT_GetTimeline_ms();                                        // 记
+ 170:application/shoot/shoot.c ****             // dead_time = 150;                                                              // 完
+ 171:application/shoot/shoot.c ****             break;
+ 172:application/shoot/shoot.c ****         // 三连发,如果不需要后续可能删除
+ 173:application/shoot/shoot.c ****         case LOAD_3_BULLET:
+ 174:application/shoot/shoot.c ****             DJIMotorOuterLoop(loader, SPEED_LOOP);
+ 237              		.loc 1 174 13 is_stmt 1 view .LVU45
+ 238 00cc 0221     		movs	r1, #2
+ 239 00ce 0020     		movs	r0, #0
+ 240 00d0 FFF7FEFF 		bl	DJIMotorOuterLoop
+ 241              	.LVL16:
+ 175:application/shoot/shoot.c ****             DJIMotorSetRef(loader, shoot_cmd_recv.shoot_rate * 360 * REDUCTION_RATIO_LOADER / 1.6);
+ 242              		.loc 1 175 13 view .LVU46
+ 243              		.loc 1 175 50 is_stmt 0 view .LVU47
+ 244 00d4 4E4B     		ldr	r3, .L26+8
+ 245 00d6 D3F80730 		ldr	r3, [r3, #7]	@ unaligned
+ 246 00da 07EE103A 		vmov	s14, r3	@ int
+ 247              		.loc 1 175 62 view .LVU48
+ 248 00de DFED547A 		vldr.32	s15, .L26+40
+ 249 00e2 27EE277A 		vmul.f32	s14, s14, s15
+ 250              		.loc 1 175 68 view .LVU49
+ 251 00e6 DFED537A 		vldr.32	s15, .L26+44
+ 252 00ea 27EE277A 		vmul.f32	s14, s14, s15
+ 253 00ee B7EEC77A 		vcvt.f64.f32	d7, s14
+ 254              		.loc 1 175 93 view .LVU50
+ 255 00f2 9FED456B 		vldr.64	d6, .L26
+ 256 00f6 87EE060B 		vdiv.f64	d0, d7, d6
+ 257              		.loc 1 175 13 view .LVU51
+ 258 00fa B7EEC00B 		vcvt.f32.f64	s0, d0
+ 259 00fe 0020     		movs	r0, #0
+ 260 0100 FFF7FEFF 		bl	DJIMotorSetRef
+ 261              	.LVL17:
+ 176:application/shoot/shoot.c ****             // DJIMotorOuterLoop(loader, ANGLE_LOOP); // 切换到速度环
+ 177:application/shoot/shoot.c ****             // DJIMotorSetRef(loader, loader->measure.total_angle + 3 * ONE_BULLET_DELTA_ANGLE); //
+ 178:application/shoot/shoot.c ****             // hibernate_time = DWT_GetTimeline_ms();                                            //
+ 179:application/shoot/shoot.c ****             // dead_time = 300;                                                                  //
+ 180:application/shoot/shoot.c ****             break;
+ 262              		.loc 1 180 13 is_stmt 1 view .LVU52
+ 263 0104 27E0     		b	.L16
+ 264              	.L10:
+ 181:application/shoot/shoot.c ****         // 连发模式,对速度闭环,射频后续修改为可变,目前固定为1Hz
+ 182:application/shoot/shoot.c ****         case LOAD_BURSTFIRE:
+ 183:application/shoot/shoot.c ****             DJIMotorOuterLoop(loader, SPEED_LOOP);
+ 265              		.loc 1 183 13 view .LVU53
+ 266 0106 0221     		movs	r1, #2
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cc6TwY4x.s 			page 9
+
+
+ 267 0108 0020     		movs	r0, #0
+ 268 010a FFF7FEFF 		bl	DJIMotorOuterLoop
+ 269              	.LVL18:
+ 184:application/shoot/shoot.c ****             DJIMotorSetRef(loader, (shoot_cmd_recv.shoot_rate * 360 * REDUCTION_RATIO_LOADER / 2));
+ 270              		.loc 1 184 13 view .LVU54
+ 271              		.loc 1 184 51 is_stmt 0 view .LVU55
+ 272 010e 404B     		ldr	r3, .L26+8
+ 273 0110 D3F80730 		ldr	r3, [r3, #7]	@ unaligned
+ 274 0114 07EE903A 		vmov	s15, r3	@ int
+ 275              		.loc 1 184 63 view .LVU56
+ 276 0118 9FED457A 		vldr.32	s14, .L26+40
+ 277 011c 67EE877A 		vmul.f32	s15, s15, s14
+ 278              		.loc 1 184 69 view .LVU57
+ 279 0120 9FED447A 		vldr.32	s14, .L26+44
+ 280 0124 67EE877A 		vmul.f32	s15, s15, s14
+ 281              		.loc 1 184 13 view .LVU58
+ 282 0128 B6EE000A 		vmov.f32	s0, #5.0e-1
+ 283 012c 27EE800A 		vmul.f32	s0, s15, s0
+ 284 0130 0020     		movs	r0, #0
+ 285 0132 FFF7FEFF 		bl	DJIMotorSetRef
+ 286              	.LVL19:
+ 185:application/shoot/shoot.c ****             // x颗/秒换算成速度: 已知一圈的载弹量,由此计算出1s需要转的角�
+ 186:application/shoot/shoot.c ****             break;
+ 287              		.loc 1 186 13 is_stmt 1 view .LVU59
+ 288 0136 0EE0     		b	.L16
+ 289              	.L14:
+ 187:application/shoot/shoot.c ****         // 拨盘反转,对速度闭环,后续增加卡弹检测(通过裁判系统剩余热量反�
+ 188:application/shoot/shoot.c ****         // 也有可能需要从switch-case中独立出来
+ 189:application/shoot/shoot.c ****         case LOAD_REVERSE:
+ 190:application/shoot/shoot.c ****             DJIMotorOuterLoop(loader, SPEED_LOOP);
+ 290              		.loc 1 190 13 view .LVU60
+ 291 0138 0221     		movs	r1, #2
+ 292 013a 0020     		movs	r0, #0
+ 293 013c FFF7FEFF 		bl	DJIMotorOuterLoop
+ 294              	.LVL20:
+ 191:application/shoot/shoot.c ****             // ...
+ 192:application/shoot/shoot.c ****             break;
+ 295              		.loc 1 192 13 view .LVU61
+ 296 0140 09E0     		b	.L16
+ 297              	.L24:
+ 298              	.L9:
+ 193:application/shoot/shoot.c ****         default:
+ 194:application/shoot/shoot.c ****             while (1)
+ 299              		.loc 1 194 13 view .LVU62
+ 300              		.loc 1 194 19 view .LVU63
+ 301 0142 FEE7     		b	.L9
+ 302              	.L8:
+ 195:application/shoot/shoot.c ****                 ; // 未知模式,停止运行,检查指针越界,内存溢出等问题
+ 196:application/shoot/shoot.c ****         }
+ 197:application/shoot/shoot.c ****     }else
+ 198:application/shoot/shoot.c ****     {
+ 199:application/shoot/shoot.c ****             DJIMotorOuterLoop(loader, SPEED_LOOP); // 切换到速度环
+ 303              		.loc 1 199 13 view .LVU64
+ 304 0144 0221     		movs	r1, #2
+ 305 0146 0020     		movs	r0, #0
+ 306 0148 FFF7FEFF 		bl	DJIMotorOuterLoop
+ 307              	.LVL21:
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cc6TwY4x.s 			page 10
+
+
+ 200:application/shoot/shoot.c ****             DJIMotorSetRef(loader, 0);             // 同时设定参考值为0,这样停止的速�
+ 308              		.loc 1 200 13 view .LVU65
+ 309 014c 9FED340A 		vldr.32	s0, .L26+24
+ 310 0150 0020     		movs	r0, #0
+ 311 0152 FFF7FEFF 		bl	DJIMotorSetRef
+ 312              	.LVL22:
+ 313              	.L16:
+ 201:application/shoot/shoot.c ****     }
+ 202:application/shoot/shoot.c ****     // 确定是否开启摩擦轮,后续可能修改为键鼠模式下始终开启摩擦轮(上场
+ 203:application/shoot/shoot.c ****     if (shoot_cmd_recv.friction_mode == FRICTION_ON)
+ 314              		.loc 1 203 5 view .LVU66
+ 315              		.loc 1 203 23 is_stmt 0 view .LVU67
+ 316 0156 2E4B     		ldr	r3, .L26+8
+ 317 0158 1B79     		ldrb	r3, [r3, #4]	@ zero_extendqisi2
+ 318              		.loc 1 203 8 view .LVU68
+ 319 015a 012B     		cmp	r3, #1
+ 320 015c 3BD1     		bne	.L18
+ 204:application/shoot/shoot.c ****     {
+ 205:application/shoot/shoot.c ****         // 根据收到的弹速设置设定摩擦轮电机参考值,需实测后填入
+ 206:application/shoot/shoot.c ****         switch (shoot_cmd_recv.bullet_speed)
+ 321              		.loc 1 206 9 is_stmt 1 view .LVU69
+ 322              		.loc 1 206 31 is_stmt 0 view .LVU70
+ 323 015e 2C4B     		ldr	r3, .L26+8
+ 324 0160 5B79     		ldrb	r3, [r3, #5]	@ zero_extendqisi2
+ 325              		.loc 1 206 9 view .LVU71
+ 326 0162 122B     		cmp	r3, #18
+ 327 0164 10D0     		beq	.L19
+ 328 0166 1E2B     		cmp	r3, #30
+ 329 0168 1BD0     		beq	.L20
+ 330 016a 0F2B     		cmp	r3, #15
+ 331 016c 26D1     		bne	.L21
+ 207:application/shoot/shoot.c ****         {
+ 208:application/shoot/shoot.c ****         case SMALL_AMU_15:
+ 209:application/shoot/shoot.c ****             DJIMotorSetRef(friction_l, 30000);
+ 332              		.loc 1 209 13 is_stmt 1 view .LVU72
+ 333 016e 9FED328A 		vldr.32	s16, .L26+48
+ 334 0172 B0EE480A 		vmov.f32	s0, s16
+ 335 0176 0020     		movs	r0, #0
+ 336 0178 FFF7FEFF 		bl	DJIMotorSetRef
+ 337              	.LVL23:
+ 210:application/shoot/shoot.c ****             DJIMotorSetRef(friction_r, 30000);
+ 338              		.loc 1 210 13 view .LVU73
+ 339 017c B0EE480A 		vmov.f32	s0, s16
+ 340 0180 0020     		movs	r0, #0
+ 341 0182 FFF7FEFF 		bl	DJIMotorSetRef
+ 342              	.LVL24:
+ 211:application/shoot/shoot.c ****             break;
+ 343              		.loc 1 211 13 view .LVU74
+ 344 0186 32E0     		b	.L22
+ 345              	.L19:
+ 212:application/shoot/shoot.c ****         case SMALL_AMU_18:
+ 213:application/shoot/shoot.c ****             DJIMotorSetRef(friction_l, 36000);
+ 346              		.loc 1 213 13 view .LVU75
+ 347 0188 9FED2C8A 		vldr.32	s16, .L26+52
+ 348 018c B0EE480A 		vmov.f32	s0, s16
+ 349 0190 0020     		movs	r0, #0
+ 350 0192 FFF7FEFF 		bl	DJIMotorSetRef
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cc6TwY4x.s 			page 11
+
+
+ 351              	.LVL25:
+ 214:application/shoot/shoot.c ****             DJIMotorSetRef(friction_r, 36000);
+ 352              		.loc 1 214 13 view .LVU76
+ 353 0196 B0EE480A 		vmov.f32	s0, s16
+ 354 019a 0020     		movs	r0, #0
+ 355 019c FFF7FEFF 		bl	DJIMotorSetRef
+ 356              	.LVL26:
+ 215:application/shoot/shoot.c ****             break;
+ 357              		.loc 1 215 13 view .LVU77
+ 358 01a0 25E0     		b	.L22
+ 359              	.L20:
+ 216:application/shoot/shoot.c ****         case SMALL_AMU_30:
+ 217:application/shoot/shoot.c ****             DJIMotorSetRef(friction_l, 60000);
+ 360              		.loc 1 217 13 view .LVU78
+ 361 01a2 9FED278A 		vldr.32	s16, .L26+56
+ 362 01a6 B0EE480A 		vmov.f32	s0, s16
+ 363 01aa 0020     		movs	r0, #0
+ 364 01ac FFF7FEFF 		bl	DJIMotorSetRef
+ 365              	.LVL27:
+ 218:application/shoot/shoot.c ****             DJIMotorSetRef(friction_r, 60000);
+ 366              		.loc 1 218 13 view .LVU79
+ 367 01b0 B0EE480A 		vmov.f32	s0, s16
+ 368 01b4 0020     		movs	r0, #0
+ 369 01b6 FFF7FEFF 		bl	DJIMotorSetRef
+ 370              	.LVL28:
+ 219:application/shoot/shoot.c ****             break;
+ 371              		.loc 1 219 13 view .LVU80
+ 372 01ba 18E0     		b	.L22
+ 373              	.L21:
+ 220:application/shoot/shoot.c ****         default: // 当前为了调试设定的默认值4000,因为还没有加入裁判系统无�
+ 221:application/shoot/shoot.c ****             DJIMotorSetRef(friction_l, 36000);
+ 374              		.loc 1 221 13 view .LVU81
+ 375 01bc 9FED1F8A 		vldr.32	s16, .L26+52
+ 376 01c0 B0EE480A 		vmov.f32	s0, s16
+ 377 01c4 0020     		movs	r0, #0
+ 378 01c6 FFF7FEFF 		bl	DJIMotorSetRef
+ 379              	.LVL29:
+ 222:application/shoot/shoot.c ****             DJIMotorSetRef(friction_r, 36000);
+ 380              		.loc 1 222 13 view .LVU82
+ 381 01ca B0EE480A 		vmov.f32	s0, s16
+ 382 01ce 0020     		movs	r0, #0
+ 383 01d0 FFF7FEFF 		bl	DJIMotorSetRef
+ 384              	.LVL30:
+ 223:application/shoot/shoot.c ****             break;
+ 385              		.loc 1 223 13 view .LVU83
+ 386 01d4 0BE0     		b	.L22
+ 387              	.L18:
+ 224:application/shoot/shoot.c ****         }
+ 225:application/shoot/shoot.c ****     }
+ 226:application/shoot/shoot.c ****     else // 关闭摩擦轮
+ 227:application/shoot/shoot.c ****     {
+ 228:application/shoot/shoot.c ****         DJIMotorSetRef(friction_l, 0);
+ 388              		.loc 1 228 9 view .LVU84
+ 389 01d6 9FED128A 		vldr.32	s16, .L26+24
+ 390 01da B0EE480A 		vmov.f32	s0, s16
+ 391 01de 0020     		movs	r0, #0
+ 392 01e0 FFF7FEFF 		bl	DJIMotorSetRef
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cc6TwY4x.s 			page 12
+
+
+ 393              	.LVL31:
+ 229:application/shoot/shoot.c ****         DJIMotorSetRef(friction_r, 0);
+ 394              		.loc 1 229 9 view .LVU85
+ 395 01e4 B0EE480A 		vmov.f32	s0, s16
+ 396 01e8 0020     		movs	r0, #0
+ 397 01ea FFF7FEFF 		bl	DJIMotorSetRef
+ 398              	.LVL32:
+ 399              	.L22:
+ 230:application/shoot/shoot.c ****     }
+ 231:application/shoot/shoot.c **** 
+ 232:application/shoot/shoot.c ****     // 开关弹舱盖
+ 233:application/shoot/shoot.c ****     if (shoot_cmd_recv.lid_mode == LID_CLOSE)
+ 400              		.loc 1 233 5 view .LVU86
+ 234:application/shoot/shoot.c ****     {
+ 235:application/shoot/shoot.c ****         //...
+ 236:application/shoot/shoot.c ****     }
+ 237:application/shoot/shoot.c ****     else if (shoot_cmd_recv.lid_mode == LID_OPEN)
+ 401              		.loc 1 237 10 view .LVU87
+ 238:application/shoot/shoot.c ****     {
+ 239:application/shoot/shoot.c ****         //...
+ 240:application/shoot/shoot.c ****     }
+ 402              		.loc 1 240 5 view .LVU88
+ 241:application/shoot/shoot.c **** 
+ 242:application/shoot/shoot.c ****     // 反馈数据,目前暂时没有要设定的反馈数据,后续可能增加应用离线监测
+ 243:application/shoot/shoot.c ****     shoot_feedback_data.shoot_mode = shoot_cmd_recv.shoot_mode;
+ 403              		.loc 1 243 5 view .LVU89
+ 404              		.loc 1 243 52 is_stmt 0 view .LVU90
+ 405 01ee 084B     		ldr	r3, .L26+8
+ 406 01f0 1A78     		ldrb	r2, [r3]	@ zero_extendqisi2
+ 407              		.loc 1 243 36 view .LVU91
+ 408 01f2 1449     		ldr	r1, .L26+60
+ 409 01f4 0A70     		strb	r2, [r1]
+ 244:application/shoot/shoot.c ****     shoot_feedback_data.load_mode = shoot_cmd_recv.load_mode;
+ 410              		.loc 1 244 5 is_stmt 1 view .LVU92
+ 411              		.loc 1 244 51 is_stmt 0 view .LVU93
+ 412 01f6 9B78     		ldrb	r3, [r3, #2]	@ zero_extendqisi2
+ 413              		.loc 1 244 35 view .LVU94
+ 414 01f8 8B70     		strb	r3, [r1, #2]
+ 245:application/shoot/shoot.c ****     PubPushMessage(shoot_pub, (void *)&shoot_feedback_data);
+ 415              		.loc 1 245 5 is_stmt 1 view .LVU95
+ 416 01fa 134B     		ldr	r3, .L26+64
+ 417 01fc 1868     		ldr	r0, [r3]
+ 418 01fe FFF7FEFF 		bl	PubPushMessage
+ 419              	.LVL33:
+ 246:application/shoot/shoot.c **** }...
+ 420              		.loc 1 246 1 is_stmt 0 view .LVU96
+ 421 0202 BDEC028B 		vldm	sp!, {d8}
+ 422              	.LCFI3:
+ 423              		.cfi_restore 80
+ 424              		.cfi_restore 81
+ 425              		.cfi_def_cfa_offset 8
+ 426 0206 10BD     		pop	{r4, pc}
+ 427              	.L27:
+ 428              		.align	3
+ 429              	.L26:
+ 430 0208 9A999999 		.word	-1717986918
+ 431 020c 9999F93F 		.word	1073322393
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cc6TwY4x.s 			page 13
+
+
+ 432 0210 00000000 		.word	shoot_cmd_recv
+ 433 0214 00000000 		.word	shoot_sub
+ 434 0218 00000000 		.word	chassis_fetch_data
+ 435 021c 00000000 		.word	chassis_feed_sub
+ 436 0220 00000000 		.word	0
+ 437 0224 00000000 		.word	dead_time
+ 438 0228 00009643 		.word	1133903872
+ 439 022c 00001042 		.word	1108344832
+ 440 0230 0000B443 		.word	1135869952
+ 441 0234 00004442 		.word	1111752704
+ 442 0238 0060EA46 		.word	1189765120
+ 443 023c 00A00C47 		.word	1192009728
+ 444 0240 00606A47 		.word	1198153728
+ 445 0244 00000000 		.word	shoot_feedback_data
+ 446 0248 00000000 		.word	shoot_pub
+ 447              		.cfi_endproc
+ 448              	.LFE398:
+ 450              		.section	.bss.dead_time,"aw",%nobits
+ 451              		.align	2
+ 454              	dead_time:
+ 455 0000 00000000 		.space	4
+ 456              		.section	.bss.shoot_feedback_data,"aw",%nobits
+ 457              		.align	2
+ 460              	shoot_feedback_data:
+ 461 0000 00000000 		.space	11
+ 461      00000000 
+ 461      000000
+ 462              		.section	.bss.shoot_sub,"aw",%nobits
+ 463              		.align	2
+ 466              	shoot_sub:
+ 467 0000 00000000 		.space	4
+ 468              		.section	.bss.shoot_cmd_recv,"aw",%nobits
+ 469              		.align	2
+ 472              	shoot_cmd_recv:
+ 473 0000 00000000 		.space	11
+ 473      00000000 
+ 473      000000
+ 474              		.section	.bss.shoot_pub,"aw",%nobits
+ 475              		.align	2
+ 478              	shoot_pub:
+ 479 0000 00000000 		.space	4
+ 480              		.section	.bss.chassis_fetch_data,"aw",%nobits
+ 481              		.align	2
+ 484              	chassis_fetch_data:
+ 485 0000 00000000 		.space	4
+ 486              		.section	.bss.chassis_feed_sub,"aw",%nobits
+ 487              		.align	2
+ 490              	chassis_feed_sub:
+ 491 0000 00000000 		.space	4
+ 492              		.text
+ 493              	.Letext0:
+ 494              		.file 2 "C:/msys64/mingw64/arm-none-eabi/include/machine/_default_types.h"
+ 495              		.file 3 "C:/msys64/mingw64/arm-none-eabi/include/sys/_stdint.h"
+ 496              		.file 4 "Drivers/CMSIS/Device/ST/STM32H7xx/Include/stm32h723xx.h"
+ 497              		.file 5 "Drivers/CMSIS/Device/ST/STM32H7xx/Include/stm32h7xx.h"
+ 498              		.file 6 "Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_def.h"
+ 499              		.file 7 "Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_dma.h"
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cc6TwY4x.s 			page 14
+
+
+ 500              		.file 8 "Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_fdcan.h"
+ 501              		.file 9 "Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_tim.h"
+ 502              		.file 10 "Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_uart.h"
+ 503              		.file 11 "bsp/usart/bsp_usart.h"
+ 504              		.file 12 "modules/master_machine/master_process.h"
+ 505              		.file 13 "application/robot_def.h"
+ 506              		.file 14 "bsp/can/bsp_can.h"
+ 507              		.file 15 "modules/algorithm/controller.h"
+ 508              		.file 16 "modules/motor/motor_def.h"
+ 509              		.file 17 "modules/daemon/daemon.h"
+ 510              		.file 18 "modules/motor/DJImotor/dji_motor.h"
+ 511              		.file 19 "modules/message_center/message_center.h"
+ 512              		.file 20 "bsp/pwm/bsp_pwm.h"
+ 513              		.file 21 "modules/motor/servo_motor/servo_motor.h"
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cc6TwY4x.s 			page 15
+
+
+DEFINED SYMBOLS
+                            *ABS*:00000000 shoot.c
+C:\Users\LENOVO\AppData\Local\Temp\cc6TwY4x.s:20     .rodata.ShootInit.str1.4:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\cc6TwY4x.s:30     .text.ShootInit:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\cc6TwY4x.s:36     .text.ShootInit:00000000 ShootInit
+C:\Users\LENOVO\AppData\Local\Temp\cc6TwY4x.s:79     .text.ShootInit:00000028 $d
+C:\Users\LENOVO\AppData\Local\Temp\cc6TwY4x.s:478    .bss.shoot_pub:00000000 shoot_pub
+C:\Users\LENOVO\AppData\Local\Temp\cc6TwY4x.s:466    .bss.shoot_sub:00000000 shoot_sub
+C:\Users\LENOVO\AppData\Local\Temp\cc6TwY4x.s:490    .bss.chassis_feed_sub:00000000 chassis_feed_sub
+C:\Users\LENOVO\AppData\Local\Temp\cc6TwY4x.s:89     .text.ShootTask:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\cc6TwY4x.s:95     .text.ShootTask:00000000 ShootTask
+C:\Users\LENOVO\AppData\Local\Temp\cc6TwY4x.s:170    .text.ShootTask:0000005c $d
+C:\Users\LENOVO\AppData\Local\Temp\cc6TwY4x.s:430    .text.ShootTask:00000208 $d
+C:\Users\LENOVO\AppData\Local\Temp\cc6TwY4x.s:472    .bss.shoot_cmd_recv:00000000 shoot_cmd_recv
+C:\Users\LENOVO\AppData\Local\Temp\cc6TwY4x.s:484    .bss.chassis_fetch_data:00000000 chassis_fetch_data
+C:\Users\LENOVO\AppData\Local\Temp\cc6TwY4x.s:454    .bss.dead_time:00000000 dead_time
+C:\Users\LENOVO\AppData\Local\Temp\cc6TwY4x.s:460    .bss.shoot_feedback_data:00000000 shoot_feedback_data
+C:\Users\LENOVO\AppData\Local\Temp\cc6TwY4x.s:451    .bss.dead_time:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\cc6TwY4x.s:457    .bss.shoot_feedback_data:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\cc6TwY4x.s:463    .bss.shoot_sub:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\cc6TwY4x.s:469    .bss.shoot_cmd_recv:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\cc6TwY4x.s:475    .bss.shoot_pub:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\cc6TwY4x.s:481    .bss.chassis_fetch_data:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\cc6TwY4x.s:487    .bss.chassis_feed_sub:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\cc6TwY4x.s:175    .text.ShootTask:00000061 $d
+C:\Users\LENOVO\AppData\Local\Temp\cc6TwY4x.s:175    .text.ShootTask:00000062 $t
+
+UNDEFINED SYMBOLS
+PubRegister
+SubRegister
+SubGetMessage
+ServoSetAngle
+DJIMotorStop
+DJIMotorEnable
+DJIMotorOuterLoop
+DJIMotorSetRef
+PubPushMessage

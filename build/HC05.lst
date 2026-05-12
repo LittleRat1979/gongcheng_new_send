@@ -1,0 +1,961 @@
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s 			page 1
+
+
+   1              		.cpu cortex-m7
+   2              		.arch armv7e-m
+   3              		.fpu fpv5-d16
+   4              		.eabi_attribute 28, 1
+   5              		.eabi_attribute 20, 1
+   6              		.eabi_attribute 21, 1
+   7              		.eabi_attribute 23, 3
+   8              		.eabi_attribute 24, 1
+   9              		.eabi_attribute 25, 1
+  10              		.eabi_attribute 26, 1
+  11              		.eabi_attribute 30, 1
+  12              		.eabi_attribute 34, 1
+  13              		.eabi_attribute 18, 4
+  14              		.file	"HC05.c"
+  15              		.text
+  16              	.Ltext0:
+  17              		.cfi_sections	.debug_frame
+  18              		.file 1 "modules/bluetooth/HC05.c"
+  19              		.section	.text.HC05RxCallback,"ax",%progbits
+  20              		.align	1
+  21              		.syntax unified
+  22              		.thumb
+  23              		.thumb_func
+  25              	HC05RxCallback:
+  26              	.LFB402:
+   1:modules/bluetooth/HC05.c **** #include "HC05.h"
+   2:modules/bluetooth/HC05.c **** #include "bsp_usart.h"
+   3:modules/bluetooth/HC05.c **** #include "crc_ref.h"
+   4:modules/bluetooth/HC05.c **** #include "referee_UI.h"
+   5:modules/bluetooth/HC05.c **** 
+   6:modules/bluetooth/HC05.c **** #define HC05_BUFFERSIZE  HC05_DATASIZE+9  // HC05发送和接收数据buffer大小，不得大于25
+   7:modules/bluetooth/HC05.c **** 
+   8:modules/bluetooth/HC05.c **** #define FRAME_HEAD  0XAA    // 帧头
+   9:modules/bluetooth/HC05.c **** #define custom_robot_HEAD 0XA5
+  10:modules/bluetooth/HC05.c **** #define custom_robot_DATA_LENGTH 30
+  11:modules/bluetooth/HC05.c **** 
+  12:modules/bluetooth/HC05.c **** #define FRAME_END   0X55    // 帧尾
+  13:modules/bluetooth/HC05.c **** static HC05 hc05_msg;   // HC05通信数据
+  14:modules/bluetooth/HC05.c **** static HC05 hc05_msg_7;
+  15:modules/bluetooth/HC05.c **** static USARTInstance *hc05_usart_instance;    // HC05串口通信实例
+  16:modules/bluetooth/HC05.c **** static USARTInstance *hc05_usart_instance_7;    // HC05串口通信实例
+  17:modules/bluetooth/HC05.c **** static uint8_t hc05_init_flag = 0;  // HC05初始化标志位
+  18:modules/bluetooth/HC05.c **** uint8_t rx_flag = 0;
+  19:modules/bluetooth/HC05.c **** uint32_t enter_flag = 0;
+  20:modules/bluetooth/HC05.c **** static uint32_t interrupt_start_time = 0;
+  21:modules/bluetooth/HC05.c **** static uint32_t interrupt_duration = 0;
+  22:modules/bluetooth/HC05.c **** static int16_t test;
+  23:modules/bluetooth/HC05.c **** static uint8_t custom_robot_seq;
+  24:modules/bluetooth/HC05.c **** static uint16_t CRC16_Check_Sum;
+  25:modules/bluetooth/HC05.c **** 
+  26:modules/bluetooth/HC05.c **** // *hc05_usart_instance串口回调函数
+  27:modules/bluetooth/HC05.c **** static void HC05RxCallback()
+  28:modules/bluetooth/HC05.c **** {
+  27              		.loc 1 28 1 view -0
+  28              		.cfi_startproc
+  29              		@ args = 0, pretend = 0, frame = 0
+  30              		@ frame_needed = 0, uses_anonymous_args = 0
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s 			page 2
+
+
+  31              		@ link register save eliminated.
+  32 0000 30B4     		push	{r4, r5}
+  33              	.LCFI0:
+  34              		.cfi_def_cfa_offset 8
+  35              		.cfi_offset 4, -8
+  36              		.cfi_offset 5, -4
+  29:modules/bluetooth/HC05.c ****     // 记录中断开始时的SysTick值
+  30:modules/bluetooth/HC05.c ****     interrupt_start_time = SysTick->VAL; // 获取当前SysTick计数值
+  37              		.loc 1 30 5 view .LVU1
+  38              		.loc 1 30 35 is_stmt 0 view .LVU2
+  39 0002 4FF0E023 		mov	r3, #-536813568
+  40 0006 9D69     		ldr	r5, [r3, #24]
+  41              		.loc 1 30 26 view .LVU3
+  42 0008 214B     		ldr	r3, .L13
+  43 000a 1D60     		str	r5, [r3]
+  31:modules/bluetooth/HC05.c **** 
+  32:modules/bluetooth/HC05.c ****     uint8_t *rxbuff;
+  44              		.loc 1 32 5 is_stmt 1 view .LVU4
+  33:modules/bluetooth/HC05.c ****     rxbuff = hc05_usart_instance->recv_buff;
+  45              		.loc 1 33 5 view .LVU5
+  46              		.loc 1 33 33 is_stmt 0 view .LVU6
+  47 000c 214B     		ldr	r3, .L13+4
+  48 000e 1C68     		ldr	r4, [r3]
+  49              	.LVL0:
+  34:modules/bluetooth/HC05.c ****     enter_flag++;   
+  50              		.loc 1 34 5 is_stmt 1 view .LVU7
+  51              		.loc 1 34 15 is_stmt 0 view .LVU8
+  52 0010 214A     		ldr	r2, .L13+8
+  53 0012 1368     		ldr	r3, [r2]
+  54 0014 0133     		adds	r3, r3, #1
+  55 0016 1360     		str	r3, [r2]
+  35:modules/bluetooth/HC05.c **** 
+  36:modules/bluetooth/HC05.c ****     // 帧头帧尾判断
+  37:modules/bluetooth/HC05.c ****      if((rxbuff[3] == FRAME_HEAD||rxbuff[0] == FRAME_HEAD) && (rxbuff[13] == FRAME_END || rxbuff[16
+  56              		.loc 1 37 6 is_stmt 1 view .LVU9
+  57              		.loc 1 37 16 is_stmt 0 view .LVU10
+  58 0018 E378     		ldrb	r3, [r4, #3]	@ zero_extendqisi2
+  59              		.loc 1 37 8 view .LVU11
+  60 001a AA2B     		cmp	r3, #170
+  61 001c 18D0     		beq	.L2
+  62              		.loc 1 37 41 discriminator 2 view .LVU12
+  63 001e 2378     		ldrb	r3, [r4]	@ zero_extendqisi2
+  64              		.loc 1 37 33 discriminator 2 view .LVU13
+  65 0020 AA2B     		cmp	r3, #170
+  66 0022 15D0     		beq	.L2
+  67              	.L3:
+  38:modules/bluetooth/HC05.c ****      {
+  39:modules/bluetooth/HC05.c ****         for(int i = 0; i < HC05_DATASIZE; i++)
+  40:modules/bluetooth/HC05.c ****             hc05_msg.recv_data[i] = (uint8_t)rxbuff[i+1];
+  41:modules/bluetooth/HC05.c ****         rx_flag = 1;
+  42:modules/bluetooth/HC05.c ****         
+  43:modules/bluetooth/HC05.c ****      }
+  44:modules/bluetooth/HC05.c ****      else{
+  45:modules/bluetooth/HC05.c ****         rx_flag = 0;
+  68              		.loc 1 45 9 is_stmt 1 view .LVU14
+  69              		.loc 1 45 17 is_stmt 0 view .LVU15
+  70 0024 1D4B     		ldr	r3, .L13+12
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s 			page 3
+
+
+  71 0026 0022     		movs	r2, #0
+  72 0028 1A70     		strb	r2, [r3]
+  73              	.L7:
+  46:modules/bluetooth/HC05.c ****      }
+  47:modules/bluetooth/HC05.c ****      test = hc05_msg.recv_data[0]<<8 | hc05_msg.recv_data[1];
+  74              		.loc 1 47 6 is_stmt 1 view .LVU16
+  75              		.loc 1 47 31 is_stmt 0 view .LVU17
+  76 002a 1D4B     		ldr	r3, .L13+16
+  77 002c 93F82720 		ldrb	r2, [r3, #39]	@ zero_extendqisi2
+  78              		.loc 1 47 58 view .LVU18
+  79 0030 93F82830 		ldrb	r3, [r3, #40]	@ zero_extendqisi2
+  80              		.loc 1 47 38 view .LVU19
+  81 0034 43EA0223 		orr	r3, r3, r2, lsl #8
+  82              		.loc 1 47 11 view .LVU20
+  83 0038 1A4A     		ldr	r2, .L13+20
+  84 003a 1380     		strh	r3, [r2]	@ movhi
+  48:modules/bluetooth/HC05.c ****     uint32_t interrupt_end_time = SysTick->VAL;
+  85              		.loc 1 48 5 is_stmt 1 view .LVU21
+  86              		.loc 1 48 14 is_stmt 0 view .LVU22
+  87 003c 4FF0E023 		mov	r3, #-536813568
+  88 0040 9B69     		ldr	r3, [r3, #24]
+  89              	.LVL1:
+  49:modules/bluetooth/HC05.c ****     if (interrupt_end_time <= interrupt_start_time) {
+  90              		.loc 1 49 5 is_stmt 1 view .LVU23
+  91              		.loc 1 49 8 is_stmt 0 view .LVU24
+  92 0042 9D42     		cmp	r5, r3
+  93 0044 1BD3     		bcc	.L8
+  50:modules/bluetooth/HC05.c ****         interrupt_duration = interrupt_start_time - interrupt_end_time;
+  94              		.loc 1 50 9 is_stmt 1 view .LVU25
+  95              		.loc 1 50 51 is_stmt 0 view .LVU26
+  96 0046 EB1A     		subs	r3, r5, r3
+  97              	.LVL2:
+  98              		.loc 1 50 28 view .LVU27
+  99 0048 174A     		ldr	r2, .L13+24
+ 100 004a 1360     		str	r3, [r2]
+ 101              	.L1:
+  51:modules/bluetooth/HC05.c ****     } else {
+  52:modules/bluetooth/HC05.c ****         // 处理计数器溢出情况
+  53:modules/bluetooth/HC05.c ****         interrupt_duration = interrupt_start_time + (SysTick->LOAD - interrupt_end_time);
+  54:modules/bluetooth/HC05.c ****     }
+  55:modules/bluetooth/HC05.c ****     
+  56:modules/bluetooth/HC05.c ****     return;
+  57:modules/bluetooth/HC05.c **** }
+ 102              		.loc 1 57 1 view .LVU28
+ 103 004c 30BC     		pop	{r4, r5}
+ 104              	.LCFI1:
+ 105              		.cfi_remember_state
+ 106              		.cfi_restore 5
+ 107              		.cfi_restore 4
+ 108              		.cfi_def_cfa_offset 0
+ 109              	.LVL3:
+ 110              		.loc 1 57 1 view .LVU29
+ 111 004e 7047     		bx	lr
+ 112              	.LVL4:
+ 113              	.L2:
+ 114              	.LCFI2:
+ 115              		.cfi_restore_state
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s 			page 4
+
+
+  37:modules/bluetooth/HC05.c ****      {
+ 116              		.loc 1 37 70 discriminator 3 view .LVU30
+ 117 0050 637B     		ldrb	r3, [r4, #13]	@ zero_extendqisi2
+  37:modules/bluetooth/HC05.c ****      {
+ 118              		.loc 1 37 60 discriminator 3 view .LVU31
+ 119 0052 552B     		cmp	r3, #85
+ 120 0054 11D0     		beq	.L10
+  37:modules/bluetooth/HC05.c ****      {
+ 121              		.loc 1 37 97 discriminator 4 view .LVU32
+ 122 0056 237C     		ldrb	r3, [r4, #16]	@ zero_extendqisi2
+  37:modules/bluetooth/HC05.c ****      {
+ 123              		.loc 1 37 88 discriminator 4 view .LVU33
+ 124 0058 552B     		cmp	r3, #85
+ 125 005a E3D1     		bne	.L3
+ 126 005c 0023     		movs	r3, #0
+ 127 005e 06E0     		b	.L5
+ 128              	.LVL5:
+ 129              	.L6:
+ 130              	.LBB2:
+  40:modules/bluetooth/HC05.c ****         rx_flag = 1;
+ 131              		.loc 1 40 13 is_stmt 1 view .LVU34
+  40:modules/bluetooth/HC05.c ****         rx_flag = 1;
+ 132              		.loc 1 40 52 is_stmt 0 view .LVU35
+ 133 0060 591C     		adds	r1, r3, #1
+  40:modules/bluetooth/HC05.c ****         rx_flag = 1;
+ 134              		.loc 1 40 37 view .LVU36
+ 135 0062 605C     		ldrb	r0, [r4, r1]	@ zero_extendqisi2
+  40:modules/bluetooth/HC05.c ****         rx_flag = 1;
+ 136              		.loc 1 40 35 view .LVU37
+ 137 0064 0E4A     		ldr	r2, .L13+16
+ 138 0066 1344     		add	r3, r3, r2
+ 139              	.LVL6:
+  40:modules/bluetooth/HC05.c ****         rx_flag = 1;
+ 140              		.loc 1 40 35 view .LVU38
+ 141 0068 83F82700 		strb	r0, [r3, #39]
+  39:modules/bluetooth/HC05.c ****             hc05_msg.recv_data[i] = (uint8_t)rxbuff[i+1];
+ 142              		.loc 1 39 44 is_stmt 1 discriminator 3 view .LVU39
+ 143 006c 0B46     		mov	r3, r1
+ 144              	.LVL7:
+ 145              	.L5:
+  39:modules/bluetooth/HC05.c ****             hc05_msg.recv_data[i] = (uint8_t)rxbuff[i+1];
+ 146              		.loc 1 39 26 discriminator 1 view .LVU40
+ 147 006e 1D2B     		cmp	r3, #29
+ 148 0070 F6DD     		ble	.L6
+ 149              	.LBE2:
+  41:modules/bluetooth/HC05.c ****         
+ 150              		.loc 1 41 9 view .LVU41
+  41:modules/bluetooth/HC05.c ****         
+ 151              		.loc 1 41 17 is_stmt 0 view .LVU42
+ 152 0072 0A4B     		ldr	r3, .L13+12
+ 153              	.LVL8:
+  41:modules/bluetooth/HC05.c ****         
+ 154              		.loc 1 41 17 view .LVU43
+ 155 0074 0122     		movs	r2, #1
+ 156 0076 1A70     		strb	r2, [r3]
+ 157 0078 D7E7     		b	.L7
+ 158              	.LVL9:
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s 			page 5
+
+
+ 159              	.L10:
+  41:modules/bluetooth/HC05.c ****         
+ 160              		.loc 1 41 17 view .LVU44
+ 161 007a 0023     		movs	r3, #0
+ 162 007c F7E7     		b	.L5
+ 163              	.LVL10:
+ 164              	.L8:
+  53:modules/bluetooth/HC05.c ****     }
+ 165              		.loc 1 53 9 is_stmt 1 view .LVU45
+  53:modules/bluetooth/HC05.c ****     }
+ 166              		.loc 1 53 61 is_stmt 0 view .LVU46
+ 167 007e 4FF0E022 		mov	r2, #-536813568
+ 168 0082 5269     		ldr	r2, [r2, #20]
+  53:modules/bluetooth/HC05.c ****     }
+ 169              		.loc 1 53 68 view .LVU47
+ 170 0084 D31A     		subs	r3, r2, r3
+ 171              	.LVL11:
+  53:modules/bluetooth/HC05.c ****     }
+ 172              		.loc 1 53 51 view .LVU48
+ 173 0086 1D44     		add	r5, r5, r3
+  53:modules/bluetooth/HC05.c ****     }
+ 174              		.loc 1 53 28 view .LVU49
+ 175 0088 074B     		ldr	r3, .L13+24
+ 176 008a 1D60     		str	r5, [r3]
+  56:modules/bluetooth/HC05.c **** }
+ 177              		.loc 1 56 5 is_stmt 1 view .LVU50
+ 178 008c DEE7     		b	.L1
+ 179              	.L14:
+ 180 008e 00BF     		.align	2
+ 181              	.L13:
+ 182 0090 00000000 		.word	interrupt_start_time
+ 183 0094 00000000 		.word	hc05_usart_instance
+ 184 0098 00000000 		.word	enter_flag
+ 185 009c 00000000 		.word	rx_flag
+ 186 00a0 00000000 		.word	hc05_msg
+ 187 00a4 00000000 		.word	test
+ 188 00a8 00000000 		.word	interrupt_duration
+ 189              		.cfi_endproc
+ 190              	.LFE402:
+ 192              		.section	.text.HC07RxCallback,"ax",%progbits
+ 193              		.align	1
+ 194              		.syntax unified
+ 195              		.thumb
+ 196              		.thumb_func
+ 198              	HC07RxCallback:
+ 199              	.LFB405:
+  58:modules/bluetooth/HC05.c **** // HC05串口接收初始化
+  59:modules/bluetooth/HC05.c **** HC05 *HC05Init(UART_HandleTypeDef *hc05_usart_handle)
+  60:modules/bluetooth/HC05.c **** {
+  61:modules/bluetooth/HC05.c ****     USART_Init_Config_s conf;
+  62:modules/bluetooth/HC05.c ****     conf.module_callback = HC05RxCallback;
+  63:modules/bluetooth/HC05.c ****     conf.usart_handle = hc05_usart_handle;
+  64:modules/bluetooth/HC05.c ****     conf.recv_buff_size = HC05_BUFFERSIZE;
+  65:modules/bluetooth/HC05.c ****     hc05_usart_instance = USARTRegister(&conf);
+  66:modules/bluetooth/HC05.c **** 
+  67:modules/bluetooth/HC05.c ****     hc05_init_flag = 1;
+  68:modules/bluetooth/HC05.c ****     return (HC05*)&hc05_msg;
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s 			page 6
+
+
+  69:modules/bluetooth/HC05.c **** }
+  70:modules/bluetooth/HC05.c **** 
+  71:modules/bluetooth/HC05.c **** // HC05串口发送函数，一次最多发送HC05_DATASIZE个数据
+  72:modules/bluetooth/HC05.c **** void HC05_SendData(uint8_t *data, uint8_t data_num)
+  73:modules/bluetooth/HC05.c **** {
+  74:modules/bluetooth/HC05.c **** 
+  75:modules/bluetooth/HC05.c ****     // 发送数据中加入帧头和帧尾
+  76:modules/bluetooth/HC05.c ****     hc05_msg.send_data[0] = custom_robot_HEAD;
+  77:modules/bluetooth/HC05.c ****     hc05_msg.send_data[1] = (uint8_t)(custom_robot_DATA_LENGTH & 0xff);
+  78:modules/bluetooth/HC05.c ****     hc05_msg.send_data[2] = (uint8_t)(custom_robot_DATA_LENGTH>> 8) & 0xFF;
+  79:modules/bluetooth/HC05.c ****     hc05_msg.send_data[3] = custom_robot_seq;
+  80:modules/bluetooth/HC05.c ****     hc05_msg.send_data[4] = Get_CRC8_Check_Sum((uint8_t * )&hc05_msg.send_data, 4, 0xFF);
+  81:modules/bluetooth/HC05.c ****     hc05_msg.send_data[5] = 0x02;//低八位
+  82:modules/bluetooth/HC05.c ****     hc05_msg.send_data[6] = 0x03;//高八位
+  83:modules/bluetooth/HC05.c **** 
+  84:modules/bluetooth/HC05.c ****    // for (int i = 0; i < data_num; i++)
+  85:modules/bluetooth/HC05.c ****      //   hc05_msg.send_data[i+7] = data[i];
+  86:modules/bluetooth/HC05.c ****     memcpy(&hc05_msg.send_data[7],data,30);
+  87:modules/bluetooth/HC05.c **** 
+  88:modules/bluetooth/HC05.c ****     CRC16_Check_Sum = Get_CRC16_Check_Sum((uint8_t * )&hc05_msg.send_data, 37, 0xFFFF);
+  89:modules/bluetooth/HC05.c ****     
+  90:modules/bluetooth/HC05.c ****     hc05_msg.send_data[HC05_BUFFERSIZE - 2] = CRC16_Check_Sum & 0xFF;
+  91:modules/bluetooth/HC05.c ****     hc05_msg.send_data[HC05_BUFFERSIZE - 1] = (CRC16_Check_Sum >> 8) & 0xFF;;
+  92:modules/bluetooth/HC05.c **** 
+  93:modules/bluetooth/HC05.c ****     // 发送数据
+  94:modules/bluetooth/HC05.c ****     USARTSend(hc05_usart_instance, hc05_msg.send_data, data_num+9, USART_TRANSFER_DMA); 
+  95:modules/bluetooth/HC05.c ****     custom_robot_seq++;
+  96:modules/bluetooth/HC05.c **** }
+  97:modules/bluetooth/HC05.c **** 
+  98:modules/bluetooth/HC05.c **** static void HC07RxCallback()
+  99:modules/bluetooth/HC05.c **** {
+ 200              		.loc 1 99 1 view -0
+ 201              		.cfi_startproc
+ 202              		@ args = 0, pretend = 0, frame = 0
+ 203              		@ frame_needed = 0, uses_anonymous_args = 0
+ 204              		@ link register save eliminated.
+ 100:modules/bluetooth/HC05.c **** 
+ 101:modules/bluetooth/HC05.c ****     return;
+ 205              		.loc 1 101 5 view .LVU52
+ 102:modules/bluetooth/HC05.c **** }
+ 206              		.loc 1 102 1 is_stmt 0 view .LVU53
+ 207 0000 7047     		bx	lr
+ 208              		.cfi_endproc
+ 209              	.LFE405:
+ 211              		.section	.text.HC05Init,"ax",%progbits
+ 212              		.align	1
+ 213              		.global	HC05Init
+ 214              		.syntax unified
+ 215              		.thumb
+ 216              		.thumb_func
+ 218              	HC05Init:
+ 219              	.LVL12:
+ 220              	.LFB403:
+  60:modules/bluetooth/HC05.c ****     USART_Init_Config_s conf;
+ 221              		.loc 1 60 1 is_stmt 1 view -0
+ 222              		.cfi_startproc
+ 223              		@ args = 0, pretend = 0, frame = 16
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s 			page 7
+
+
+ 224              		@ frame_needed = 0, uses_anonymous_args = 0
+  60:modules/bluetooth/HC05.c ****     USART_Init_Config_s conf;
+ 225              		.loc 1 60 1 is_stmt 0 view .LVU55
+ 226 0000 00B5     		push	{lr}
+ 227              	.LCFI3:
+ 228              		.cfi_def_cfa_offset 4
+ 229              		.cfi_offset 14, -4
+ 230 0002 85B0     		sub	sp, sp, #20
+ 231              	.LCFI4:
+ 232              		.cfi_def_cfa_offset 24
+  61:modules/bluetooth/HC05.c ****     conf.module_callback = HC05RxCallback;
+ 233              		.loc 1 61 5 is_stmt 1 view .LVU56
+  62:modules/bluetooth/HC05.c ****     conf.usart_handle = hc05_usart_handle;
+ 234              		.loc 1 62 5 view .LVU57
+  62:modules/bluetooth/HC05.c ****     conf.usart_handle = hc05_usart_handle;
+ 235              		.loc 1 62 26 is_stmt 0 view .LVU58
+ 236 0004 084B     		ldr	r3, .L18
+ 237 0006 0393     		str	r3, [sp, #12]
+  63:modules/bluetooth/HC05.c ****     conf.recv_buff_size = HC05_BUFFERSIZE;
+ 238              		.loc 1 63 5 is_stmt 1 view .LVU59
+  63:modules/bluetooth/HC05.c ****     conf.recv_buff_size = HC05_BUFFERSIZE;
+ 239              		.loc 1 63 23 is_stmt 0 view .LVU60
+ 240 0008 0290     		str	r0, [sp, #8]
+  64:modules/bluetooth/HC05.c ****     hc05_usart_instance = USARTRegister(&conf);
+ 241              		.loc 1 64 5 is_stmt 1 view .LVU61
+  64:modules/bluetooth/HC05.c ****     hc05_usart_instance = USARTRegister(&conf);
+ 242              		.loc 1 64 25 is_stmt 0 view .LVU62
+ 243 000a 2723     		movs	r3, #39
+ 244 000c 8DF80430 		strb	r3, [sp, #4]
+  65:modules/bluetooth/HC05.c **** 
+ 245              		.loc 1 65 5 is_stmt 1 view .LVU63
+  65:modules/bluetooth/HC05.c **** 
+ 246              		.loc 1 65 27 is_stmt 0 view .LVU64
+ 247 0010 01A8     		add	r0, sp, #4
+ 248              	.LVL13:
+  65:modules/bluetooth/HC05.c **** 
+ 249              		.loc 1 65 27 view .LVU65
+ 250 0012 FFF7FEFF 		bl	USARTRegister
+ 251              	.LVL14:
+  65:modules/bluetooth/HC05.c **** 
+ 252              		.loc 1 65 25 discriminator 1 view .LVU66
+ 253 0016 054B     		ldr	r3, .L18+4
+ 254 0018 1860     		str	r0, [r3]
+  67:modules/bluetooth/HC05.c ****     return (HC05*)&hc05_msg;
+ 255              		.loc 1 67 5 is_stmt 1 view .LVU67
+  67:modules/bluetooth/HC05.c ****     return (HC05*)&hc05_msg;
+ 256              		.loc 1 67 20 is_stmt 0 view .LVU68
+ 257 001a 054B     		ldr	r3, .L18+8
+ 258 001c 0122     		movs	r2, #1
+ 259 001e 1A70     		strb	r2, [r3]
+  68:modules/bluetooth/HC05.c **** }
+ 260              		.loc 1 68 5 is_stmt 1 view .LVU69
+  69:modules/bluetooth/HC05.c **** 
+ 261              		.loc 1 69 1 is_stmt 0 view .LVU70
+ 262 0020 0448     		ldr	r0, .L18+12
+ 263 0022 05B0     		add	sp, sp, #20
+ 264              	.LCFI5:
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s 			page 8
+
+
+ 265              		.cfi_def_cfa_offset 4
+ 266              		@ sp needed
+ 267 0024 5DF804FB 		ldr	pc, [sp], #4
+ 268              	.L19:
+ 269              		.align	2
+ 270              	.L18:
+ 271 0028 00000000 		.word	HC05RxCallback
+ 272 002c 00000000 		.word	hc05_usart_instance
+ 273 0030 00000000 		.word	hc05_init_flag
+ 274 0034 00000000 		.word	hc05_msg
+ 275              		.cfi_endproc
+ 276              	.LFE403:
+ 278              		.section	.text.HC05_SendData,"ax",%progbits
+ 279              		.align	1
+ 280              		.global	HC05_SendData
+ 281              		.syntax unified
+ 282              		.thumb
+ 283              		.thumb_func
+ 285              	HC05_SendData:
+ 286              	.LVL15:
+ 287              	.LFB404:
+  73:modules/bluetooth/HC05.c **** 
+ 288              		.loc 1 73 1 is_stmt 1 view -0
+ 289              		.cfi_startproc
+ 290              		@ args = 0, pretend = 0, frame = 0
+ 291              		@ frame_needed = 0, uses_anonymous_args = 0
+  73:modules/bluetooth/HC05.c **** 
+ 292              		.loc 1 73 1 is_stmt 0 view .LVU72
+ 293 0000 2DE9F041 		push	{r4, r5, r6, r7, r8, lr}
+ 294              	.LCFI6:
+ 295              		.cfi_def_cfa_offset 24
+ 296              		.cfi_offset 4, -24
+ 297              		.cfi_offset 5, -20
+ 298              		.cfi_offset 6, -16
+ 299              		.cfi_offset 7, -12
+ 300              		.cfi_offset 8, -8
+ 301              		.cfi_offset 14, -4
+ 302 0004 0546     		mov	r5, r0
+ 303 0006 0F46     		mov	r7, r1
+  76:modules/bluetooth/HC05.c ****     hc05_msg.send_data[1] = (uint8_t)(custom_robot_DATA_LENGTH & 0xff);
+ 304              		.loc 1 76 5 is_stmt 1 view .LVU73
+  76:modules/bluetooth/HC05.c ****     hc05_msg.send_data[1] = (uint8_t)(custom_robot_DATA_LENGTH & 0xff);
+ 305              		.loc 1 76 27 is_stmt 0 view .LVU74
+ 306 0008 234C     		ldr	r4, .L22
+ 307 000a A523     		movs	r3, #165
+ 308 000c 2370     		strb	r3, [r4]
+  77:modules/bluetooth/HC05.c ****     hc05_msg.send_data[2] = (uint8_t)(custom_robot_DATA_LENGTH>> 8) & 0xFF;
+ 309              		.loc 1 77 5 is_stmt 1 view .LVU75
+  77:modules/bluetooth/HC05.c ****     hc05_msg.send_data[2] = (uint8_t)(custom_robot_DATA_LENGTH>> 8) & 0xFF;
+ 310              		.loc 1 77 27 is_stmt 0 view .LVU76
+ 311 000e 1E23     		movs	r3, #30
+ 312 0010 6370     		strb	r3, [r4, #1]
+  78:modules/bluetooth/HC05.c ****     hc05_msg.send_data[3] = custom_robot_seq;
+ 313              		.loc 1 78 5 is_stmt 1 view .LVU77
+  78:modules/bluetooth/HC05.c ****     hc05_msg.send_data[3] = custom_robot_seq;
+ 314              		.loc 1 78 27 is_stmt 0 view .LVU78
+ 315 0012 0023     		movs	r3, #0
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s 			page 9
+
+
+ 316 0014 A370     		strb	r3, [r4, #2]
+  79:modules/bluetooth/HC05.c ****     hc05_msg.send_data[4] = Get_CRC8_Check_Sum((uint8_t * )&hc05_msg.send_data, 4, 0xFF);
+ 317              		.loc 1 79 5 is_stmt 1 view .LVU79
+  79:modules/bluetooth/HC05.c ****     hc05_msg.send_data[4] = Get_CRC8_Check_Sum((uint8_t * )&hc05_msg.send_data, 4, 0xFF);
+ 318              		.loc 1 79 27 is_stmt 0 view .LVU80
+ 319 0016 214E     		ldr	r6, .L22+4
+ 320 0018 3378     		ldrb	r3, [r6]	@ zero_extendqisi2
+ 321 001a E370     		strb	r3, [r4, #3]
+  80:modules/bluetooth/HC05.c ****     hc05_msg.send_data[5] = 0x02;//低八位
+ 322              		.loc 1 80 5 is_stmt 1 view .LVU81
+  80:modules/bluetooth/HC05.c ****     hc05_msg.send_data[5] = 0x02;//低八位
+ 323              		.loc 1 80 29 is_stmt 0 view .LVU82
+ 324 001c FF22     		movs	r2, #255
+ 325 001e 0421     		movs	r1, #4
+ 326              	.LVL16:
+  80:modules/bluetooth/HC05.c ****     hc05_msg.send_data[5] = 0x02;//低八位
+ 327              		.loc 1 80 29 view .LVU83
+ 328 0020 2046     		mov	r0, r4
+ 329              	.LVL17:
+  80:modules/bluetooth/HC05.c ****     hc05_msg.send_data[5] = 0x02;//低八位
+ 330              		.loc 1 80 29 view .LVU84
+ 331 0022 FFF7FEFF 		bl	Get_CRC8_Check_Sum
+ 332              	.LVL18:
+  80:modules/bluetooth/HC05.c ****     hc05_msg.send_data[5] = 0x02;//低八位
+ 333              		.loc 1 80 27 discriminator 1 view .LVU85
+ 334 0026 2071     		strb	r0, [r4, #4]
+  81:modules/bluetooth/HC05.c ****     hc05_msg.send_data[6] = 0x03;//高八位
+ 335              		.loc 1 81 5 is_stmt 1 view .LVU86
+  81:modules/bluetooth/HC05.c ****     hc05_msg.send_data[6] = 0x03;//高八位
+ 336              		.loc 1 81 27 is_stmt 0 view .LVU87
+ 337 0028 0223     		movs	r3, #2
+ 338 002a 6371     		strb	r3, [r4, #5]
+  82:modules/bluetooth/HC05.c **** 
+ 339              		.loc 1 82 5 is_stmt 1 view .LVU88
+  82:modules/bluetooth/HC05.c **** 
+ 340              		.loc 1 82 27 is_stmt 0 view .LVU89
+ 341 002c 4FF00308 		mov	r8, #3
+ 342 0030 84F80680 		strb	r8, [r4, #6]
+  86:modules/bluetooth/HC05.c **** 
+ 343              		.loc 1 86 5 is_stmt 1 view .LVU90
+ 344 0034 2968     		ldr	r1, [r5]	@ unaligned
+ 345 0036 6A68     		ldr	r2, [r5, #4]	@ unaligned
+ 346 0038 AB68     		ldr	r3, [r5, #8]	@ unaligned
+ 347 003a E868     		ldr	r0, [r5, #12]	@ unaligned
+ 348 003c C4F80710 		str	r1, [r4, #7]	@ unaligned
+ 349 0040 C4F80B20 		str	r2, [r4, #11]	@ unaligned
+ 350 0044 C4F80F30 		str	r3, [r4, #15]	@ unaligned
+ 351 0048 C4F81300 		str	r0, [r4, #19]	@ unaligned
+ 352 004c 2969     		ldr	r1, [r5, #16]	@ unaligned
+ 353 004e 6A69     		ldr	r2, [r5, #20]	@ unaligned
+ 354 0050 AB69     		ldr	r3, [r5, #24]	@ unaligned
+ 355 0052 C4F81710 		str	r1, [r4, #23]	@ unaligned
+ 356 0056 C4F81B20 		str	r2, [r4, #27]	@ unaligned
+ 357 005a C4F81F30 		str	r3, [r4, #31]	@ unaligned
+ 358 005e AB8B     		ldrh	r3, [r5, #28]	@ unaligned
+ 359 0060 A4F82330 		strh	r3, [r4, #35]	@ unaligned
+  88:modules/bluetooth/HC05.c ****     
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s 			page 10
+
+
+ 360              		.loc 1 88 5 view .LVU91
+  88:modules/bluetooth/HC05.c ****     
+ 361              		.loc 1 88 23 is_stmt 0 view .LVU92
+ 362 0064 4FF6FF72 		movw	r2, #65535
+ 363 0068 2521     		movs	r1, #37
+ 364 006a 2046     		mov	r0, r4
+ 365 006c FFF7FEFF 		bl	Get_CRC16_Check_Sum
+ 366              	.LVL19:
+  88:modules/bluetooth/HC05.c ****     
+ 367              		.loc 1 88 21 discriminator 1 view .LVU93
+ 368 0070 0B4B     		ldr	r3, .L22+8
+ 369 0072 1880     		strh	r0, [r3]	@ movhi
+  90:modules/bluetooth/HC05.c ****     hc05_msg.send_data[HC05_BUFFERSIZE - 1] = (CRC16_Check_Sum >> 8) & 0xFF;;
+ 370              		.loc 1 90 5 is_stmt 1 view .LVU94
+  90:modules/bluetooth/HC05.c ****     hc05_msg.send_data[HC05_BUFFERSIZE - 1] = (CRC16_Check_Sum >> 8) & 0xFF;;
+ 371              		.loc 1 90 45 is_stmt 0 view .LVU95
+ 372 0074 84F82500 		strb	r0, [r4, #37]
+  91:modules/bluetooth/HC05.c **** 
+ 373              		.loc 1 91 5 is_stmt 1 view .LVU96
+  91:modules/bluetooth/HC05.c **** 
+ 374              		.loc 1 91 45 is_stmt 0 view .LVU97
+ 375 0078 000A     		lsrs	r0, r0, #8
+ 376 007a 84F82600 		strb	r0, [r4, #38]
+  91:modules/bluetooth/HC05.c **** 
+ 377              		.loc 1 91 77 is_stmt 1 view .LVU98
+  94:modules/bluetooth/HC05.c ****     custom_robot_seq++;
+ 378              		.loc 1 94 5 view .LVU99
+ 379 007e 4346     		mov	r3, r8
+ 380 0080 07F10902 		add	r2, r7, #9
+ 381 0084 2146     		mov	r1, r4
+ 382 0086 0748     		ldr	r0, .L22+12
+ 383 0088 0068     		ldr	r0, [r0]
+ 384 008a FFF7FEFF 		bl	USARTSend
+ 385              	.LVL20:
+  95:modules/bluetooth/HC05.c **** }
+ 386              		.loc 1 95 5 view .LVU100
+  95:modules/bluetooth/HC05.c **** }
+ 387              		.loc 1 95 21 is_stmt 0 view .LVU101
+ 388 008e 3378     		ldrb	r3, [r6]	@ zero_extendqisi2
+ 389 0090 0133     		adds	r3, r3, #1
+ 390 0092 3370     		strb	r3, [r6]
+  96:modules/bluetooth/HC05.c **** 
+ 391              		.loc 1 96 1 view .LVU102
+ 392 0094 BDE8F081 		pop	{r4, r5, r6, r7, r8, pc}
+ 393              	.LVL21:
+ 394              	.L23:
+  96:modules/bluetooth/HC05.c **** 
+ 395              		.loc 1 96 1 view .LVU103
+ 396              		.align	2
+ 397              	.L22:
+ 398 0098 00000000 		.word	hc05_msg
+ 399 009c 00000000 		.word	custom_robot_seq
+ 400 00a0 00000000 		.word	CRC16_Check_Sum
+ 401 00a4 00000000 		.word	hc05_usart_instance
+ 402              		.cfi_endproc
+ 403              	.LFE404:
+ 405              		.section	.text.HC07Init,"ax",%progbits
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s 			page 11
+
+
+ 406              		.align	1
+ 407              		.global	HC07Init
+ 408              		.syntax unified
+ 409              		.thumb
+ 410              		.thumb_func
+ 412              	HC07Init:
+ 413              	.LVL22:
+ 414              	.LFB406:
+ 103:modules/bluetooth/HC05.c **** // HC05串口接收初始化
+ 104:modules/bluetooth/HC05.c **** HC05 *HC07Init(UART_HandleTypeDef *hc07_usart_handle)
+ 105:modules/bluetooth/HC05.c **** {
+ 415              		.loc 1 105 1 is_stmt 1 view -0
+ 416              		.cfi_startproc
+ 417              		@ args = 0, pretend = 0, frame = 16
+ 418              		@ frame_needed = 0, uses_anonymous_args = 0
+ 419              		.loc 1 105 1 is_stmt 0 view .LVU105
+ 420 0000 00B5     		push	{lr}
+ 421              	.LCFI7:
+ 422              		.cfi_def_cfa_offset 4
+ 423              		.cfi_offset 14, -4
+ 424 0002 85B0     		sub	sp, sp, #20
+ 425              	.LCFI8:
+ 426              		.cfi_def_cfa_offset 24
+ 106:modules/bluetooth/HC05.c ****     USART_Init_Config_s conf;
+ 427              		.loc 1 106 5 is_stmt 1 view .LVU106
+ 107:modules/bluetooth/HC05.c ****     conf.module_callback = HC07RxCallback;
+ 428              		.loc 1 107 5 view .LVU107
+ 429              		.loc 1 107 26 is_stmt 0 view .LVU108
+ 430 0004 084B     		ldr	r3, .L26
+ 431 0006 0393     		str	r3, [sp, #12]
+ 108:modules/bluetooth/HC05.c ****     conf.usart_handle = hc07_usart_handle;
+ 432              		.loc 1 108 5 is_stmt 1 view .LVU109
+ 433              		.loc 1 108 23 is_stmt 0 view .LVU110
+ 434 0008 0290     		str	r0, [sp, #8]
+ 109:modules/bluetooth/HC05.c ****     conf.recv_buff_size = HC05_BUFFERSIZE;
+ 435              		.loc 1 109 5 is_stmt 1 view .LVU111
+ 436              		.loc 1 109 25 is_stmt 0 view .LVU112
+ 437 000a 2723     		movs	r3, #39
+ 438 000c 8DF80430 		strb	r3, [sp, #4]
+ 110:modules/bluetooth/HC05.c ****     hc05_usart_instance = USARTRegister(&conf);
+ 439              		.loc 1 110 5 is_stmt 1 view .LVU113
+ 440              		.loc 1 110 27 is_stmt 0 view .LVU114
+ 441 0010 01A8     		add	r0, sp, #4
+ 442              	.LVL23:
+ 443              		.loc 1 110 27 view .LVU115
+ 444 0012 FFF7FEFF 		bl	USARTRegister
+ 445              	.LVL24:
+ 446              		.loc 1 110 25 discriminator 1 view .LVU116
+ 447 0016 054B     		ldr	r3, .L26+4
+ 448 0018 1860     		str	r0, [r3]
+ 111:modules/bluetooth/HC05.c **** 
+ 112:modules/bluetooth/HC05.c ****     hc05_init_flag = 1;
+ 449              		.loc 1 112 5 is_stmt 1 view .LVU117
+ 450              		.loc 1 112 20 is_stmt 0 view .LVU118
+ 451 001a 054B     		ldr	r3, .L26+8
+ 452 001c 0122     		movs	r2, #1
+ 453 001e 1A70     		strb	r2, [r3]
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s 			page 12
+
+
+ 113:modules/bluetooth/HC05.c ****     return (HC05*)&hc05_msg_7;
+ 454              		.loc 1 113 5 is_stmt 1 view .LVU119
+ 114:modules/bluetooth/HC05.c **** }
+ 455              		.loc 1 114 1 is_stmt 0 view .LVU120
+ 456 0020 0448     		ldr	r0, .L26+12
+ 457 0022 05B0     		add	sp, sp, #20
+ 458              	.LCFI9:
+ 459              		.cfi_def_cfa_offset 4
+ 460              		@ sp needed
+ 461 0024 5DF804FB 		ldr	pc, [sp], #4
+ 462              	.L27:
+ 463              		.align	2
+ 464              	.L26:
+ 465 0028 00000000 		.word	HC07RxCallback
+ 466 002c 00000000 		.word	hc05_usart_instance
+ 467 0030 00000000 		.word	hc05_init_flag
+ 468 0034 00000000 		.word	hc05_msg_7
+ 469              		.cfi_endproc
+ 470              	.LFE406:
+ 472              		.section	.text.HC07_SendData,"ax",%progbits
+ 473              		.align	1
+ 474              		.global	HC07_SendData
+ 475              		.syntax unified
+ 476              		.thumb
+ 477              		.thumb_func
+ 479              	HC07_SendData:
+ 480              	.LVL25:
+ 481              	.LFB407:
+ 115:modules/bluetooth/HC05.c **** 
+ 116:modules/bluetooth/HC05.c **** // HC05串口发送函数，一次最多发送HC05_DATASIZE个数据
+ 117:modules/bluetooth/HC05.c **** void HC07_SendData(uint8_t *data, uint8_t data_num)
+ 118:modules/bluetooth/HC05.c **** {
+ 482              		.loc 1 118 1 is_stmt 1 view -0
+ 483              		.cfi_startproc
+ 484              		@ args = 0, pretend = 0, frame = 0
+ 485              		@ frame_needed = 0, uses_anonymous_args = 0
+ 486              		.loc 1 118 1 is_stmt 0 view .LVU122
+ 487 0000 2DE9F843 		push	{r3, r4, r5, r6, r7, r8, r9, lr}
+ 488              	.LCFI10:
+ 489              		.cfi_def_cfa_offset 32
+ 490              		.cfi_offset 3, -32
+ 491              		.cfi_offset 4, -28
+ 492              		.cfi_offset 5, -24
+ 493              		.cfi_offset 6, -20
+ 494              		.cfi_offset 7, -16
+ 495              		.cfi_offset 8, -12
+ 496              		.cfi_offset 9, -8
+ 497              		.cfi_offset 14, -4
+ 498 0004 0546     		mov	r5, r0
+ 499 0006 0F46     		mov	r7, r1
+ 119:modules/bluetooth/HC05.c **** 
+ 120:modules/bluetooth/HC05.c ****     // 发送数据中加入帧头和帧尾
+ 121:modules/bluetooth/HC05.c ****     hc05_msg_7.send_data[0] = custom_robot_HEAD;
+ 500              		.loc 1 121 5 is_stmt 1 view .LVU123
+ 501              		.loc 1 121 29 is_stmt 0 view .LVU124
+ 502 0008 244C     		ldr	r4, .L30
+ 503 000a A523     		movs	r3, #165
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s 			page 13
+
+
+ 504 000c 2370     		strb	r3, [r4]
+ 122:modules/bluetooth/HC05.c ****     hc05_msg_7.send_data[1] = (uint8_t)(custom_robot_DATA_LENGTH & 0xff);
+ 505              		.loc 1 122 5 is_stmt 1 view .LVU125
+ 506              		.loc 1 122 29 is_stmt 0 view .LVU126
+ 507 000e 1E23     		movs	r3, #30
+ 508 0010 6370     		strb	r3, [r4, #1]
+ 123:modules/bluetooth/HC05.c ****     hc05_msg_7.send_data[2] = (uint8_t)(custom_robot_DATA_LENGTH>> 8) & 0xFF;
+ 509              		.loc 1 123 5 is_stmt 1 view .LVU127
+ 510              		.loc 1 123 29 is_stmt 0 view .LVU128
+ 511 0012 4FF00008 		mov	r8, #0
+ 512 0016 84F80280 		strb	r8, [r4, #2]
+ 124:modules/bluetooth/HC05.c ****     hc05_msg_7.send_data[3] = custom_robot_seq;
+ 513              		.loc 1 124 5 is_stmt 1 view .LVU129
+ 514              		.loc 1 124 29 is_stmt 0 view .LVU130
+ 515 001a 214E     		ldr	r6, .L30+4
+ 516 001c 3378     		ldrb	r3, [r6]	@ zero_extendqisi2
+ 517 001e E370     		strb	r3, [r4, #3]
+ 125:modules/bluetooth/HC05.c ****     hc05_msg_7.send_data[4] = Get_CRC8_Check_Sum((uint8_t * )&hc05_msg_7.send_data, 4, 0xFF);
+ 518              		.loc 1 125 5 is_stmt 1 view .LVU131
+ 519              		.loc 1 125 31 is_stmt 0 view .LVU132
+ 520 0020 FF22     		movs	r2, #255
+ 521 0022 0421     		movs	r1, #4
+ 522              	.LVL26:
+ 523              		.loc 1 125 31 view .LVU133
+ 524 0024 2046     		mov	r0, r4
+ 525              	.LVL27:
+ 526              		.loc 1 125 31 view .LVU134
+ 527 0026 FFF7FEFF 		bl	Get_CRC8_Check_Sum
+ 528              	.LVL28:
+ 529              		.loc 1 125 29 discriminator 1 view .LVU135
+ 530 002a 2071     		strb	r0, [r4, #4]
+ 126:modules/bluetooth/HC05.c ****     hc05_msg_7.send_data[5] = 0x02;//低八位
+ 531              		.loc 1 126 5 is_stmt 1 view .LVU136
+ 532              		.loc 1 126 29 is_stmt 0 view .LVU137
+ 533 002c 4FF00209 		mov	r9, #2
+ 534 0030 84F80590 		strb	r9, [r4, #5]
+ 127:modules/bluetooth/HC05.c ****     hc05_msg_7.send_data[6] = 0x03;//高八位
+ 535              		.loc 1 127 5 is_stmt 1 view .LVU138
+ 536              		.loc 1 127 29 is_stmt 0 view .LVU139
+ 537 0034 0323     		movs	r3, #3
+ 538 0036 A371     		strb	r3, [r4, #6]
+ 128:modules/bluetooth/HC05.c **** 
+ 129:modules/bluetooth/HC05.c ****    // for (int i = 0; i < data_num; i++)
+ 130:modules/bluetooth/HC05.c ****      //   hc05_msg_7.send_data[i+7] = data[i];
+ 131:modules/bluetooth/HC05.c ****     memcpy(&hc05_msg_7.send_data[7],data,30);
+ 539              		.loc 1 131 5 is_stmt 1 view .LVU140
+ 540 0038 2968     		ldr	r1, [r5]	@ unaligned
+ 541 003a 6A68     		ldr	r2, [r5, #4]	@ unaligned
+ 542 003c AB68     		ldr	r3, [r5, #8]	@ unaligned
+ 543 003e E868     		ldr	r0, [r5, #12]	@ unaligned
+ 544 0040 C4F80710 		str	r1, [r4, #7]	@ unaligned
+ 545 0044 C4F80B20 		str	r2, [r4, #11]	@ unaligned
+ 546 0048 C4F80F30 		str	r3, [r4, #15]	@ unaligned
+ 547 004c C4F81300 		str	r0, [r4, #19]	@ unaligned
+ 548 0050 2969     		ldr	r1, [r5, #16]	@ unaligned
+ 549 0052 6A69     		ldr	r2, [r5, #20]	@ unaligned
+ 550 0054 AB69     		ldr	r3, [r5, #24]	@ unaligned
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s 			page 14
+
+
+ 551 0056 C4F81710 		str	r1, [r4, #23]	@ unaligned
+ 552 005a C4F81B20 		str	r2, [r4, #27]	@ unaligned
+ 553 005e C4F81F30 		str	r3, [r4, #31]	@ unaligned
+ 554 0062 AB8B     		ldrh	r3, [r5, #28]	@ unaligned
+ 555 0064 A4F82330 		strh	r3, [r4, #35]	@ unaligned
+ 132:modules/bluetooth/HC05.c **** 
+ 133:modules/bluetooth/HC05.c ****     CRC16_Check_Sum = Get_CRC16_Check_Sum((uint8_t * )&hc05_msg_7.send_data, 37, 0xFFFF);
+ 556              		.loc 1 133 5 view .LVU141
+ 557              		.loc 1 133 23 is_stmt 0 view .LVU142
+ 558 0068 4FF6FF72 		movw	r2, #65535
+ 559 006c 2521     		movs	r1, #37
+ 560 006e 2046     		mov	r0, r4
+ 561 0070 FFF7FEFF 		bl	Get_CRC16_Check_Sum
+ 562              	.LVL29:
+ 563              		.loc 1 133 21 discriminator 1 view .LVU143
+ 564 0074 0B4B     		ldr	r3, .L30+8
+ 565 0076 1880     		strh	r0, [r3]	@ movhi
+ 134:modules/bluetooth/HC05.c ****     
+ 135:modules/bluetooth/HC05.c ****     hc05_msg_7.send_data[HC05_BUFFERSIZE - 2] = CRC16_Check_Sum & 0xFF;
+ 566              		.loc 1 135 5 is_stmt 1 view .LVU144
+ 567              		.loc 1 135 47 is_stmt 0 view .LVU145
+ 568 0078 84F82500 		strb	r0, [r4, #37]
+ 136:modules/bluetooth/HC05.c ****     hc05_msg_7.send_data[HC05_BUFFERSIZE - 1] = (CRC16_Check_Sum >> 8) & 0xFF;;
+ 569              		.loc 1 136 5 is_stmt 1 view .LVU146
+ 570              		.loc 1 136 47 is_stmt 0 view .LVU147
+ 571 007c 000A     		lsrs	r0, r0, #8
+ 572 007e 84F82600 		strb	r0, [r4, #38]
+ 573              		.loc 1 136 79 is_stmt 1 view .LVU148
+ 137:modules/bluetooth/HC05.c **** 
+ 138:modules/bluetooth/HC05.c ****     // 发送数据
+ 139:modules/bluetooth/HC05.c ****     USARTSend(hc05_usart_instance_7, hc05_msg_7.send_data, data_num+9, USART_TRANSFER_IT); 
+ 574              		.loc 1 139 5 view .LVU149
+ 575 0082 4B46     		mov	r3, r9
+ 576 0084 07F10902 		add	r2, r7, #9
+ 577 0088 2146     		mov	r1, r4
+ 578 008a 4046     		mov	r0, r8
+ 579 008c FFF7FEFF 		bl	USARTSend
+ 580              	.LVL30:
+ 140:modules/bluetooth/HC05.c ****     custom_robot_seq++;
+ 581              		.loc 1 140 5 view .LVU150
+ 582              		.loc 1 140 21 is_stmt 0 view .LVU151
+ 583 0090 3378     		ldrb	r3, [r6]	@ zero_extendqisi2
+ 584 0092 0133     		adds	r3, r3, #1
+ 585 0094 3370     		strb	r3, [r6]
+ 141:modules/bluetooth/HC05.c **** }...
+ 586              		.loc 1 141 1 view .LVU152
+ 587 0096 BDE8F883 		pop	{r3, r4, r5, r6, r7, r8, r9, pc}
+ 588              	.LVL31:
+ 589              	.L31:
+ 590              		.loc 1 141 1 view .LVU153
+ 591 009a 00BF     		.align	2
+ 592              	.L30:
+ 593 009c 00000000 		.word	hc05_msg_7
+ 594 00a0 00000000 		.word	custom_robot_seq
+ 595 00a4 00000000 		.word	CRC16_Check_Sum
+ 596              		.cfi_endproc
+ 597              	.LFE407:
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s 			page 15
+
+
+ 599              		.section	.bss.CRC16_Check_Sum,"aw",%nobits
+ 600              		.align	1
+ 603              	CRC16_Check_Sum:
+ 604 0000 0000     		.space	2
+ 605              		.section	.bss.custom_robot_seq,"aw",%nobits
+ 608              	custom_robot_seq:
+ 609 0000 00       		.space	1
+ 610              		.section	.bss.test,"aw",%nobits
+ 611              		.align	1
+ 614              	test:
+ 615 0000 0000     		.space	2
+ 616              		.section	.bss.interrupt_duration,"aw",%nobits
+ 617              		.align	2
+ 620              	interrupt_duration:
+ 621 0000 00000000 		.space	4
+ 622              		.section	.bss.interrupt_start_time,"aw",%nobits
+ 623              		.align	2
+ 626              	interrupt_start_time:
+ 627 0000 00000000 		.space	4
+ 628              		.global	enter_flag
+ 629              		.section	.bss.enter_flag,"aw",%nobits
+ 630              		.align	2
+ 633              	enter_flag:
+ 634 0000 00000000 		.space	4
+ 635              		.global	rx_flag
+ 636              		.section	.bss.rx_flag,"aw",%nobits
+ 639              	rx_flag:
+ 640 0000 00       		.space	1
+ 641              		.section	.bss.hc05_init_flag,"aw",%nobits
+ 644              	hc05_init_flag:
+ 645 0000 00       		.space	1
+ 646              		.section	.bss.hc05_usart_instance,"aw",%nobits
+ 647              		.align	2
+ 650              	hc05_usart_instance:
+ 651 0000 00000000 		.space	4
+ 652              		.section	.bss.hc05_msg_7,"aw",%nobits
+ 653              		.align	2
+ 656              	hc05_msg_7:
+ 657 0000 00000000 		.space	69
+ 657      00000000 
+ 657      00000000 
+ 657      00000000 
+ 657      00000000 
+ 658              		.section	.bss.hc05_msg,"aw",%nobits
+ 659              		.align	2
+ 662              	hc05_msg:
+ 663 0000 00000000 		.space	69
+ 663      00000000 
+ 663      00000000 
+ 663      00000000 
+ 663      00000000 
+ 664              		.text
+ 665              	.Letext0:
+ 666              		.file 2 "C:/msys64/mingw64/arm-none-eabi/include/machine/_default_types.h"
+ 667              		.file 3 "C:/msys64/mingw64/arm-none-eabi/include/sys/_stdint.h"
+ 668              		.file 4 "Drivers/CMSIS/Include/core_cm7.h"
+ 669              		.file 5 "Drivers/CMSIS/Device/ST/STM32H7xx/Include/stm32h723xx.h"
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s 			page 16
+
+
+ 670              		.file 6 "C:/msys64/mingw64/lib/gcc/arm-none-eabi/13.3.0/include/stddef.h"
+ 671              		.file 7 "Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_def.h"
+ 672              		.file 8 "Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_dma.h"
+ 673              		.file 9 "Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_uart.h"
+ 674              		.file 10 "modules/bluetooth/HC05.h"
+ 675              		.file 11 "bsp/usart/bsp_usart.h"
+ 676              		.file 12 "modules/referee/crc_ref.h"
+ 677              		.file 13 "C:/msys64/mingw64/arm-none-eabi/include/string.h"
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s 			page 17
+
+
+DEFINED SYMBOLS
+                            *ABS*:00000000 HC05.c
+C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s:20     .text.HC05RxCallback:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s:25     .text.HC05RxCallback:00000000 HC05RxCallback
+C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s:182    .text.HC05RxCallback:00000090 $d
+C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s:626    .bss.interrupt_start_time:00000000 interrupt_start_time
+C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s:650    .bss.hc05_usart_instance:00000000 hc05_usart_instance
+C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s:633    .bss.enter_flag:00000000 enter_flag
+C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s:639    .bss.rx_flag:00000000 rx_flag
+C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s:662    .bss.hc05_msg:00000000 hc05_msg
+C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s:614    .bss.test:00000000 test
+C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s:620    .bss.interrupt_duration:00000000 interrupt_duration
+C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s:193    .text.HC07RxCallback:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s:198    .text.HC07RxCallback:00000000 HC07RxCallback
+C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s:212    .text.HC05Init:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s:218    .text.HC05Init:00000000 HC05Init
+C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s:271    .text.HC05Init:00000028 $d
+C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s:644    .bss.hc05_init_flag:00000000 hc05_init_flag
+C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s:279    .text.HC05_SendData:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s:285    .text.HC05_SendData:00000000 HC05_SendData
+C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s:398    .text.HC05_SendData:00000098 $d
+C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s:608    .bss.custom_robot_seq:00000000 custom_robot_seq
+C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s:603    .bss.CRC16_Check_Sum:00000000 CRC16_Check_Sum
+C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s:406    .text.HC07Init:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s:412    .text.HC07Init:00000000 HC07Init
+C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s:465    .text.HC07Init:00000028 $d
+C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s:656    .bss.hc05_msg_7:00000000 hc05_msg_7
+C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s:473    .text.HC07_SendData:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s:479    .text.HC07_SendData:00000000 HC07_SendData
+C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s:593    .text.HC07_SendData:0000009c $d
+C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s:600    .bss.CRC16_Check_Sum:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s:609    .bss.custom_robot_seq:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s:611    .bss.test:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s:617    .bss.interrupt_duration:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s:623    .bss.interrupt_start_time:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s:630    .bss.enter_flag:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s:640    .bss.rx_flag:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s:645    .bss.hc05_init_flag:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s:647    .bss.hc05_usart_instance:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s:653    .bss.hc05_msg_7:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\cczmpZNB.s:659    .bss.hc05_msg:00000000 $d
+
+UNDEFINED SYMBOLS
+USARTRegister
+Get_CRC8_Check_Sum
+Get_CRC16_Check_Sum
+USARTSend

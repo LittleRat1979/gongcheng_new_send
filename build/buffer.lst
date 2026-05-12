@@ -1,0 +1,162 @@
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccwaoRXG.s 			page 1
+
+
+   1              		.cpu cortex-m7
+   2              		.arch armv7e-m
+   3              		.fpu fpv5-d16
+   4              		.eabi_attribute 28, 1
+   5              		.eabi_attribute 20, 1
+   6              		.eabi_attribute 21, 1
+   7              		.eabi_attribute 23, 3
+   8              		.eabi_attribute 24, 1
+   9              		.eabi_attribute 25, 1
+  10              		.eabi_attribute 26, 1
+  11              		.eabi_attribute 30, 1
+  12              		.eabi_attribute 34, 1
+  13              		.eabi_attribute 18, 4
+  14              		.file	"buffer.c"
+  15              		.text
+  16              	.Ltext0:
+  17              		.cfi_sections	.debug_frame
+  18              		.file 1 "modules/buffer/buffer.c"
+  19              		.section	.text.BUFRegister,"ax",%progbits
+  20              		.align	1
+  21              		.global	BUFRegister
+  22              		.syntax unified
+  23              		.thumb
+  24              		.thumb_func
+  26              	BUFRegister:
+  27              	.LFB0:
+   1:modules/buffer/buffer.c **** #include "buffer.h"
+   2:modules/buffer/buffer.c **** #include "stdlib.h"
+   3:modules/buffer/buffer.c **** buf_t *BUFRegister()
+   4:modules/buffer/buffer.c **** {
+  28              		.loc 1 4 1 view -0
+  29              		.cfi_startproc
+  30              		@ args = 0, pretend = 0, frame = 0
+  31              		@ frame_needed = 0, uses_anonymous_args = 0
+  32 0000 10B5     		push	{r4, lr}
+  33              	.LCFI0:
+  34              		.cfi_def_cfa_offset 8
+  35              		.cfi_offset 4, -8
+  36              		.cfi_offset 14, -4
+   5:modules/buffer/buffer.c ****     buf_t *_buf = (buf_t *)malloc(sizeof(buf_t));
+  37              		.loc 1 5 5 view .LVU1
+  38              		.loc 1 5 28 is_stmt 0 view .LVU2
+  39 0002 40F20440 		movw	r0, #1028
+  40 0006 FFF7FEFF 		bl	malloc
+  41              	.LVL0:
+  42 000a 0446     		mov	r4, r0
+  43              	.LVL1:
+   6:modules/buffer/buffer.c ****     memset(_buf, 0, sizeof(buf_t));
+  44              		.loc 1 6 5 is_stmt 1 view .LVU3
+  45 000c 40F20442 		movw	r2, #1028
+  46 0010 0021     		movs	r1, #0
+  47 0012 FFF7FEFF 		bl	memset
+  48              	.LVL2:
+   7:modules/buffer/buffer.c ****     _buf->id = 0;
+  49              		.loc 1 7 5 view .LVU4
+   8:modules/buffer/buffer.c ****     _buf->od = 1;
+  50              		.loc 1 8 5 view .LVU5
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccwaoRXG.s 			page 2
+
+
+  51              		.loc 1 8 14 is_stmt 0 view .LVU6
+  52 0016 0123     		movs	r3, #1
+  53 0018 84F80134 		strb	r3, [r4, #1025]
+   9:modules/buffer/buffer.c ****     return _buf;
+  54              		.loc 1 9 5 is_stmt 1 view .LVU7
+  10:modules/buffer/buffer.c **** }
+  55              		.loc 1 10 1 is_stmt 0 view .LVU8
+  56 001c 2046     		mov	r0, r4
+  57 001e 10BD     		pop	{r4, pc}
+  58              		.loc 1 10 1 view .LVU9
+  59              		.cfi_endproc
+  60              	.LFE0:
+  62              		.section	.text.BUFUpdata,"ax",%progbits
+  63              		.align	1
+  64              		.global	BUFUpdata
+  65              		.syntax unified
+  66              		.thumb
+  67              		.thumb_func
+  69              	BUFUpdata:
+  70              	.LVL3:
+  71              	.LFB1:
+  11:modules/buffer/buffer.c **** 
+  12:modules/buffer/buffer.c **** float BUFUpdata(buf_t *_buf, float n, uint8_t time)
+  13:modules/buffer/buffer.c **** {
+  72              		.loc 1 13 1 is_stmt 1 view -0
+  73              		.cfi_startproc
+  74              		@ args = 0, pretend = 0, frame = 0
+  75              		@ frame_needed = 0, uses_anonymous_args = 0
+  76              		@ link register save eliminated.
+  14:modules/buffer/buffer.c ****     _buf->od %= time + 1;
+  77              		.loc 1 14 5 view .LVU11
+  78              		.loc 1 14 9 is_stmt 0 view .LVU12
+  79 0000 90F80134 		ldrb	r3, [r0, #1025]	@ zero_extendqisi2
+  80              		.loc 1 14 22 view .LVU13
+  81 0004 0131     		adds	r1, r1, #1
+  82              	.LVL4:
+  83              		.loc 1 14 14 view .LVU14
+  84 0006 93FBF1F2 		sdiv	r2, r3, r1
+  85 000a 01FB1233 		mls	r3, r1, r2, r3
+  86 000e DBB2     		uxtb	r3, r3
+  87 0010 80F80134 		strb	r3, [r0, #1025]
+  15:modules/buffer/buffer.c ****     _buf->quene[_buf->id++] = n;
+  88              		.loc 1 15 5 is_stmt 1 view .LVU15
+  89              		.loc 1 15 21 is_stmt 0 view .LVU16
+  90 0014 90F800C4 		ldrb	ip, [r0, #1024]	@ zero_extendqisi2
+  91              		.loc 1 15 25 view .LVU17
+  92 0018 0CF10102 		add	r2, ip, #1
+  93 001c D2B2     		uxtb	r2, r2
+  94 001e 80F80024 		strb	r2, [r0, #1024]
+  95              		.loc 1 15 29 view .LVU18
+  96 0022 00EB8C0C 		add	ip, r0, ip, lsl #2
+  97 0026 8CED000A 		vstr.32	s0, [ip]
+  16:modules/buffer/buffer.c ****     _buf->id %= time + 1;
+  98              		.loc 1 16 5 is_stmt 1 view .LVU19
+  99              		.loc 1 16 14 is_stmt 0 view .LVU20
+ 100 002a 92FBF1FC 		sdiv	ip, r2, r1
+ 101 002e 01FB1C22 		mls	r2, r1, ip, r2
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccwaoRXG.s 			page 3
+
+
+ 102 0032 80F80024 		strb	r2, [r0, #1024]
+  17:modules/buffer/buffer.c ****     return _buf->quene[_buf->od++];
+ 103              		.loc 1 17 5 is_stmt 1 view .LVU21
+ 104              		.loc 1 17 32 is_stmt 0 view .LVU22
+ 105 0036 5A1C     		adds	r2, r3, #1
+ 106 0038 80F80124 		strb	r2, [r0, #1025]
+ 107              		.loc 1 17 23 view .LVU23
+ 108 003c 00EB8300 		add	r0, r0, r3, lsl #2
+ 109              	.LVL5:
+  18:modules/buffer/buffer.c **** }
+ 110              		.loc 1 18 1 view .LVU24
+ 111 0040 90ED000A 		vldr.32	s0, [r0]
+ 112              	.LVL6:
+ 113              		.loc 1 18 1 view .LVU25
+ 114 0044 7047     		bx	lr
+ 115              		.cfi_endproc
+ 116              	.LFE1:
+ 118              		.text
+ 119              	.Letext0:
+ 120              		.file 2 "C:/msys64/mingw64/arm-none-eabi/include/machine/_default_types.h"
+ 121              		.file 3 "C:/msys64/mingw64/arm-none-eabi/include/sys/_stdint.h"
+ 122              		.file 4 "C:/msys64/mingw64/lib/gcc/arm-none-eabi/13.3.0/include/stddef.h"
+ 123              		.file 5 "modules/buffer/buffer.h"
+ 124              		.file 6 "C:/msys64/mingw64/arm-none-eabi/include/string.h"
+ 125              		.file 7 "C:/msys64/mingw64/arm-none-eabi/include/stdlib.h"
+ 126              		.file 8 "<built-in>"
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccwaoRXG.s 			page 4
+
+
+DEFINED SYMBOLS
+                            *ABS*:00000000 buffer.c
+C:\Users\LENOVO\AppData\Local\Temp\ccwaoRXG.s:20     .text.BUFRegister:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\ccwaoRXG.s:26     .text.BUFRegister:00000000 BUFRegister
+C:\Users\LENOVO\AppData\Local\Temp\ccwaoRXG.s:63     .text.BUFUpdata:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\ccwaoRXG.s:69     .text.BUFUpdata:00000000 BUFUpdata
+
+UNDEFINED SYMBOLS
+malloc
+memset

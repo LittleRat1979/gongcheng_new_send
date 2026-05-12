@@ -1,0 +1,1514 @@
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s 			page 1
+
+
+   1              		.cpu cortex-m7
+   2              		.arch armv7e-m
+   3              		.fpu fpv5-d16
+   4              		.eabi_attribute 28, 1
+   5              		.eabi_attribute 20, 1
+   6              		.eabi_attribute 21, 1
+   7              		.eabi_attribute 23, 3
+   8              		.eabi_attribute 24, 1
+   9              		.eabi_attribute 25, 1
+  10              		.eabi_attribute 26, 1
+  11              		.eabi_attribute 30, 1
+  12              		.eabi_attribute 34, 1
+  13              		.eabi_attribute 18, 4
+  14              		.file	"go_motor.c"
+  15              		.text
+  16              	.Ltext0:
+  17              		.cfi_sections	.debug_frame
+  18              		.file 1 "modules/motor/GOmotor/go_motor.c"
+  19              		.section	.text.crc_ccitt_byte,"ax",%progbits
+  20              		.align	1
+  21              		.syntax unified
+  22              		.thumb
+  23              		.thumb_func
+  25              	crc_ccitt_byte:
+  26              	.LVL0:
+  27              	.LFB402:
+  28              		.file 2 "modules/motor/GOmotor/crc_ccitt.h"
+   1:modules/motor/GOmotor/crc_ccitt.h **** #ifndef __CRC_CCITT_H
+   2:modules/motor/GOmotor/crc_ccitt.h **** #define __CRC_CCITT_H
+   3:modules/motor/GOmotor/crc_ccitt.h **** #include "stdint.h"
+   4:modules/motor/GOmotor/crc_ccitt.h **** /*
+   5:modules/motor/GOmotor/crc_ccitt.h ****  * This mysterious table is just the CRC of each possible byte. It can be
+   6:modules/motor/GOmotor/crc_ccitt.h ****  * computed using the standard bit-at-a-time methods. The polynomial can
+   7:modules/motor/GOmotor/crc_ccitt.h ****  * be seen in entry 128, 0x8408. This corresponds to x^0 + x^5 + x^12.
+   8:modules/motor/GOmotor/crc_ccitt.h ****  * Add the implicit x^16, and you have the standard CRC-CCITT.
+   9:modules/motor/GOmotor/crc_ccitt.h ****  * https://github.com/torvalds/linux/blob/5bfc75d92efd494db37f5c4c173d3639d4772966/lib/crc-ccitt.c
+  10:modules/motor/GOmotor/crc_ccitt.h ****  */
+  11:modules/motor/GOmotor/crc_ccitt.h **** uint16_t const crc_ccitt_table[256] = {
+  12:modules/motor/GOmotor/crc_ccitt.h **** 	0x0000, 0x1189, 0x2312, 0x329b, 0x4624, 0x57ad, 0x6536, 0x74bf,
+  13:modules/motor/GOmotor/crc_ccitt.h **** 	0x8c48, 0x9dc1, 0xaf5a, 0xbed3, 0xca6c, 0xdbe5, 0xe97e, 0xf8f7,
+  14:modules/motor/GOmotor/crc_ccitt.h **** 	0x1081, 0x0108, 0x3393, 0x221a, 0x56a5, 0x472c, 0x75b7, 0x643e,
+  15:modules/motor/GOmotor/crc_ccitt.h **** 	0x9cc9, 0x8d40, 0xbfdb, 0xae52, 0xdaed, 0xcb64, 0xf9ff, 0xe876,
+  16:modules/motor/GOmotor/crc_ccitt.h **** 	0x2102, 0x308b, 0x0210, 0x1399, 0x6726, 0x76af, 0x4434, 0x55bd,
+  17:modules/motor/GOmotor/crc_ccitt.h **** 	0xad4a, 0xbcc3, 0x8e58, 0x9fd1, 0xeb6e, 0xfae7, 0xc87c, 0xd9f5,
+  18:modules/motor/GOmotor/crc_ccitt.h **** 	0x3183, 0x200a, 0x1291, 0x0318, 0x77a7, 0x662e, 0x54b5, 0x453c,
+  19:modules/motor/GOmotor/crc_ccitt.h **** 	0xbdcb, 0xac42, 0x9ed9, 0x8f50, 0xfbef, 0xea66, 0xd8fd, 0xc974,
+  20:modules/motor/GOmotor/crc_ccitt.h **** 	0x4204, 0x538d, 0x6116, 0x709f, 0x0420, 0x15a9, 0x2732, 0x36bb,
+  21:modules/motor/GOmotor/crc_ccitt.h **** 	0xce4c, 0xdfc5, 0xed5e, 0xfcd7, 0x8868, 0x99e1, 0xab7a, 0xbaf3,
+  22:modules/motor/GOmotor/crc_ccitt.h **** 	0x5285, 0x430c, 0x7197, 0x601e, 0x14a1, 0x0528, 0x37b3, 0x263a,
+  23:modules/motor/GOmotor/crc_ccitt.h **** 	0xdecd, 0xcf44, 0xfddf, 0xec56, 0x98e9, 0x8960, 0xbbfb, 0xaa72,
+  24:modules/motor/GOmotor/crc_ccitt.h **** 	0x6306, 0x728f, 0x4014, 0x519d, 0x2522, 0x34ab, 0x0630, 0x17b9,
+  25:modules/motor/GOmotor/crc_ccitt.h **** 	0xef4e, 0xfec7, 0xcc5c, 0xddd5, 0xa96a, 0xb8e3, 0x8a78, 0x9bf1,
+  26:modules/motor/GOmotor/crc_ccitt.h **** 	0x7387, 0x620e, 0x5095, 0x411c, 0x35a3, 0x242a, 0x16b1, 0x0738,
+  27:modules/motor/GOmotor/crc_ccitt.h **** 	0xffcf, 0xee46, 0xdcdd, 0xcd54, 0xb9eb, 0xa862, 0x9af9, 0x8b70,
+  28:modules/motor/GOmotor/crc_ccitt.h **** 	0x8408, 0x9581, 0xa71a, 0xb693, 0xc22c, 0xd3a5, 0xe13e, 0xf0b7,
+  29:modules/motor/GOmotor/crc_ccitt.h **** 	0x0840, 0x19c9, 0x2b52, 0x3adb, 0x4e64, 0x5fed, 0x6d76, 0x7cff,
+  30:modules/motor/GOmotor/crc_ccitt.h **** 	0x9489, 0x8500, 0xb79b, 0xa612, 0xd2ad, 0xc324, 0xf1bf, 0xe036,
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s 			page 2
+
+
+  31:modules/motor/GOmotor/crc_ccitt.h **** 	0x18c1, 0x0948, 0x3bd3, 0x2a5a, 0x5ee5, 0x4f6c, 0x7df7, 0x6c7e,
+  32:modules/motor/GOmotor/crc_ccitt.h **** 	0xa50a, 0xb483, 0x8618, 0x9791, 0xe32e, 0xf2a7, 0xc03c, 0xd1b5,
+  33:modules/motor/GOmotor/crc_ccitt.h **** 	0x2942, 0x38cb, 0x0a50, 0x1bd9, 0x6f66, 0x7eef, 0x4c74, 0x5dfd,
+  34:modules/motor/GOmotor/crc_ccitt.h **** 	0xb58b, 0xa402, 0x9699, 0x8710, 0xf3af, 0xe226, 0xd0bd, 0xc134,
+  35:modules/motor/GOmotor/crc_ccitt.h **** 	0x39c3, 0x284a, 0x1ad1, 0x0b58, 0x7fe7, 0x6e6e, 0x5cf5, 0x4d7c,
+  36:modules/motor/GOmotor/crc_ccitt.h **** 	0xc60c, 0xd785, 0xe51e, 0xf497, 0x8028, 0x91a1, 0xa33a, 0xb2b3,
+  37:modules/motor/GOmotor/crc_ccitt.h **** 	0x4a44, 0x5bcd, 0x6956, 0x78df, 0x0c60, 0x1de9, 0x2f72, 0x3efb,
+  38:modules/motor/GOmotor/crc_ccitt.h **** 	0xd68d, 0xc704, 0xf59f, 0xe416, 0x90a9, 0x8120, 0xb3bb, 0xa232,
+  39:modules/motor/GOmotor/crc_ccitt.h **** 	0x5ac5, 0x4b4c, 0x79d7, 0x685e, 0x1ce1, 0x0d68, 0x3ff3, 0x2e7a,
+  40:modules/motor/GOmotor/crc_ccitt.h **** 	0xe70e, 0xf687, 0xc41c, 0xd595, 0xa12a, 0xb0a3, 0x8238, 0x93b1,
+  41:modules/motor/GOmotor/crc_ccitt.h **** 	0x6b46, 0x7acf, 0x4854, 0x59dd, 0x2d62, 0x3ceb, 0x0e70, 0x1ff9,
+  42:modules/motor/GOmotor/crc_ccitt.h **** 	0xf78f, 0xe606, 0xd49d, 0xc514, 0xb1ab, 0xa022, 0x92b9, 0x8330,
+  43:modules/motor/GOmotor/crc_ccitt.h **** 	0x7bc7, 0x6a4e, 0x58d5, 0x495c, 0x3de3, 0x2c6a, 0x1ef1, 0x0f78
+  44:modules/motor/GOmotor/crc_ccitt.h **** };
+  45:modules/motor/GOmotor/crc_ccitt.h **** 
+  46:modules/motor/GOmotor/crc_ccitt.h **** 
+  47:modules/motor/GOmotor/crc_ccitt.h **** static uint16_t crc_ccitt_byte(uint16_t crc, const uint8_t c)
+  48:modules/motor/GOmotor/crc_ccitt.h **** {
+  29              		.loc 2 48 1 view -0
+  30              		.cfi_startproc
+  31              		@ args = 0, pretend = 0, frame = 0
+  32              		@ frame_needed = 0, uses_anonymous_args = 0
+  33              		@ link register save eliminated.
+  49:modules/motor/GOmotor/crc_ccitt.h **** 	
+  50:modules/motor/GOmotor/crc_ccitt.h **** 	return (crc >> 8) ^ crc_ccitt_table[(crc ^ c) & 0xff];
+  34              		.loc 2 50 2 view .LVU1
+  35              		.loc 2 50 43 is_stmt 0 view .LVU2
+  36 0000 4140     		eors	r1, r1, r0
+  37              	.LVL1:
+  38              		.loc 2 50 48 view .LVU3
+  39 0002 C9B2     		uxtb	r1, r1
+  40              		.loc 2 50 37 view .LVU4
+  41 0004 024B     		ldr	r3, .L2
+  42 0006 33F81130 		ldrh	r3, [r3, r1, lsl #1]
+  51:modules/motor/GOmotor/crc_ccitt.h **** }
+  43              		.loc 2 51 1 view .LVU5
+  44 000a 83EA1020 		eor	r0, r3, r0, lsr #8
+  45              	.LVL2:
+  46              		.loc 2 51 1 view .LVU6
+  47 000e 7047     		bx	lr
+  48              	.L3:
+  49              		.align	2
+  50              	.L2:
+  51 0010 00000000 		.word	crc_ccitt_table
+  52              		.cfi_endproc
+  53              	.LFE402:
+  55              		.section	.text.GOMotorLostCallback,"ax",%progbits
+  56              		.align	1
+  57              		.syntax unified
+  58              		.thumb
+  59              		.thumb_func
+  61              	GOMotorLostCallback:
+  62              	.LVL3:
+  63              	.LFB405:
+   1:modules/motor/GOmotor/go_motor.c **** #include "go_motor.h"
+   2:modules/motor/GOmotor/go_motor.c **** #include "memory.h"
+   3:modules/motor/GOmotor/go_motor.c **** #include "general_def.h"
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s 			page 3
+
+
+   4:modules/motor/GOmotor/go_motor.c **** #include "user_lib.h"
+   5:modules/motor/GOmotor/go_motor.c **** #include "cmsis_os.h"
+   6:modules/motor/GOmotor/go_motor.c **** #include "string.h"
+   7:modules/motor/GOmotor/go_motor.c **** #include "daemon.h"
+   8:modules/motor/GOmotor/go_motor.c **** #include "stdlib.h"
+   9:modules/motor/GOmotor/go_motor.c **** #include "bsp_log.h"
+  10:modules/motor/GOmotor/go_motor.c **** #include "crc16.h"
+  11:modules/motor/GOmotor/go_motor.c **** #include "crc_ccitt.h"
+  12:modules/motor/GOmotor/go_motor.c **** static uint8_t idx = 0; // register idx,是该文件的全局电机索引,在注册时使用
+  13:modules/motor/GOmotor/go_motor.c **** /* GO电机的实例,此处仅保存指针,内存的分配将通过电机实例初始化时通过ma
+  14:modules/motor/GOmotor/go_motor.c **** static GOMotorInstance *go_motor_instance[GO_MOTOR_CNT] = {NULL};// 会在control任务中遍历该
+  15:modules/motor/GOmotor/go_motor.c **** static osThreadId go_task_handle[GO_MOTOR_CNT];
+  16:modules/motor/GOmotor/go_motor.c **** 
+  17:modules/motor/GOmotor/go_motor.c **** static void DecodeGOIMotor(USARTInstance *_instance)
+  18:modules/motor/GOmotor/go_motor.c **** {
+  19:modules/motor/GOmotor/go_motor.c ****     
+  20:modules/motor/GOmotor/go_motor.c ****     uint16_t crc;
+  21:modules/motor/GOmotor/go_motor.c ****     if(_instance->recv_buff[0] == 0xfd && _instance->recv_buff[1] == 0xee)
+  22:modules/motor/GOmotor/go_motor.c ****     {
+  23:modules/motor/GOmotor/go_motor.c ****         for (size_t i = 0; i < GO_MOTOR_CNT; i++)
+  24:modules/motor/GOmotor/go_motor.c ****         {
+  25:modules/motor/GOmotor/go_motor.c ****             if(go_motor_instance[i]->ctrl_set.ID == _instance->recv_buff[2]>>4)
+  26:modules/motor/GOmotor/go_motor.c ****             {
+  27:modules/motor/GOmotor/go_motor.c ****                 DaemonReload(go_motor_instance[i]->daemon);
+  28:modules/motor/GOmotor/go_motor.c ****                 go_motor_instance[i]->dt = DWT_GetDeltaT(&go_motor_instance[i]->feed_cnt);
+  29:modules/motor/GOmotor/go_motor.c ****                 if((_instance->recv_buff[14]<<8 | _instance->recv_buff[15]) == crc_ccitt(_instance-
+  30:modules/motor/GOmotor/go_motor.c ****                 {
+  31:modules/motor/GOmotor/go_motor.c ****                     go_motor_instance[i]->mes.tqr_fb = _instance->recv_buff[3]<<8 | _instance->recv
+  32:modules/motor/GOmotor/go_motor.c ****                     go_motor_instance[i]->mes.rot_spd = _instance->recv_buff[5]<<8 | _instance->rec
+  33:modules/motor/GOmotor/go_motor.c ****                     go_motor_instance[i]->mes.pos = _instance->recv_buff[7]<<24 | _instance->recv_b
+  34:modules/motor/GOmotor/go_motor.c ****                     go_motor_instance[i]->mes.tem = _instance->recv_buff[11];
+  35:modules/motor/GOmotor/go_motor.c ****                     go_motor_instance[i]->mes.wrong = _instance->recv_buff[12]>>5;
+  36:modules/motor/GOmotor/go_motor.c ****                     go_motor_instance[i]->rs485_flag = 1;
+  37:modules/motor/GOmotor/go_motor.c ****                 }
+  38:modules/motor/GOmotor/go_motor.c ****             }
+  39:modules/motor/GOmotor/go_motor.c ****             /* code */
+  40:modules/motor/GOmotor/go_motor.c ****         }
+  41:modules/motor/GOmotor/go_motor.c ****         
+  42:modules/motor/GOmotor/go_motor.c ****     }
+  43:modules/motor/GOmotor/go_motor.c **** }
+  44:modules/motor/GOmotor/go_motor.c **** 
+  45:modules/motor/GOmotor/go_motor.c **** static void GOMotorLostCallback(void *motor_ptr)
+  46:modules/motor/GOmotor/go_motor.c **** {
+  64              		.loc 1 46 1 is_stmt 1 view -0
+  65              		.cfi_startproc
+  66              		@ args = 0, pretend = 0, frame = 0
+  67              		@ frame_needed = 0, uses_anonymous_args = 0
+  68              		@ link register save eliminated.
+  47:modules/motor/GOmotor/go_motor.c **** 
+  48:modules/motor/GOmotor/go_motor.c **** }
+  69              		.loc 1 48 1 view .LVU8
+  70 0000 7047     		bx	lr
+  71              		.cfi_endproc
+  72              	.LFE405:
+  74              		.section	.text.crc_ccitt,"ax",%progbits
+  75              		.align	1
+  76              		.global	crc_ccitt
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s 			page 4
+
+
+  77              		.syntax unified
+  78              		.thumb
+  79              		.thumb_func
+  81              	crc_ccitt:
+  82              	.LVL4:
+  83              	.LFB403:
+  52:modules/motor/GOmotor/crc_ccitt.h **** 
+  53:modules/motor/GOmotor/crc_ccitt.h **** /**
+  54:modules/motor/GOmotor/crc_ccitt.h ****  *	crc_ccitt - recompute the CRC (CRC-CCITT variant) for the data
+  55:modules/motor/GOmotor/crc_ccitt.h ****  *	buffer
+  56:modules/motor/GOmotor/crc_ccitt.h ****  *	@crc: previous CRC value
+  57:modules/motor/GOmotor/crc_ccitt.h ****  *	@buffer: data pointer
+  58:modules/motor/GOmotor/crc_ccitt.h ****  *	@len: number of bytes in the buffer
+  59:modules/motor/GOmotor/crc_ccitt.h ****  */
+  60:modules/motor/GOmotor/crc_ccitt.h **** uint16_t crc_ccitt(uint8_t *buffer, size_t len)
+  61:modules/motor/GOmotor/crc_ccitt.h **** {
+  84              		.loc 2 61 1 view -0
+  85              		.cfi_startproc
+  86              		@ args = 0, pretend = 0, frame = 0
+  87              		@ frame_needed = 0, uses_anonymous_args = 0
+  88              		.loc 2 61 1 is_stmt 0 view .LVU10
+  89 0000 38B5     		push	{r3, r4, r5, lr}
+  90              	.LCFI0:
+  91              		.cfi_def_cfa_offset 16
+  92              		.cfi_offset 3, -16
+  93              		.cfi_offset 4, -12
+  94              		.cfi_offset 5, -8
+  95              		.cfi_offset 14, -4
+  96 0002 0446     		mov	r4, r0
+  97 0004 0020     		movs	r0, #0
+  98              	.LVL5:
+  62:modules/motor/GOmotor/crc_ccitt.h **** 	uint16_t crc;
+  99              		.loc 2 62 2 is_stmt 1 view .LVU11
+  63:modules/motor/GOmotor/crc_ccitt.h **** 	while (len--)
+ 100              		.loc 2 63 2 view .LVU12
+ 101              		.loc 2 63 8 is_stmt 0 view .LVU13
+ 102 0006 04E0     		b	.L6
+ 103              	.LVL6:
+ 104              	.L7:
+  64:modules/motor/GOmotor/crc_ccitt.h **** 		crc = crc_ccitt_byte(crc, *buffer++);
+ 105              		.loc 2 64 3 is_stmt 1 view .LVU14
+ 106              		.loc 2 64 9 is_stmt 0 view .LVU15
+ 107 0008 14F8011B 		ldrb	r1, [r4], #1	@ zero_extendqisi2
+ 108              	.LVL7:
+ 109              		.loc 2 64 9 view .LVU16
+ 110 000c FFF7FEFF 		bl	crc_ccitt_byte
+ 111              	.LVL8:
+  63:modules/motor/GOmotor/crc_ccitt.h **** 	while (len--)
+ 112              		.loc 2 63 12 view .LVU17
+ 113 0010 2946     		mov	r1, r5
+ 114              	.LVL9:
+ 115              	.L6:
+  63:modules/motor/GOmotor/crc_ccitt.h **** 	while (len--)
+ 116              		.loc 2 63 9 is_stmt 1 view .LVU18
+  63:modules/motor/GOmotor/crc_ccitt.h **** 	while (len--)
+ 117              		.loc 2 63 12 is_stmt 0 view .LVU19
+ 118 0012 4D1E     		subs	r5, r1, #1
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s 			page 5
+
+
+ 119              	.LVL10:
+  63:modules/motor/GOmotor/crc_ccitt.h **** 	while (len--)
+ 120              		.loc 2 63 9 view .LVU20
+ 121 0014 0029     		cmp	r1, #0
+ 122 0016 F7D1     		bne	.L7
+  65:modules/motor/GOmotor/crc_ccitt.h **** 	return crc;
+ 123              		.loc 2 65 2 is_stmt 1 view .LVU21
+  66:modules/motor/GOmotor/crc_ccitt.h **** }
+ 124              		.loc 2 66 1 is_stmt 0 view .LVU22
+ 125 0018 38BD     		pop	{r3, r4, r5, pc}
+ 126              		.loc 2 66 1 view .LVU23
+ 127              		.cfi_endproc
+ 128              	.LFE403:
+ 130              		.section	.text.DecodeGOIMotor,"ax",%progbits
+ 131              		.align	1
+ 132              		.syntax unified
+ 133              		.thumb
+ 134              		.thumb_func
+ 136              	DecodeGOIMotor:
+ 137              	.LVL11:
+ 138              	.LFB404:
+  18:modules/motor/GOmotor/go_motor.c ****     
+ 139              		.loc 1 18 1 is_stmt 1 view -0
+ 140              		.cfi_startproc
+ 141              		@ args = 0, pretend = 0, frame = 0
+ 142              		@ frame_needed = 0, uses_anonymous_args = 0
+  20:modules/motor/GOmotor/go_motor.c ****     if(_instance->recv_buff[0] == 0xfd && _instance->recv_buff[1] == 0xee)
+ 143              		.loc 1 20 5 view .LVU25
+  21:modules/motor/GOmotor/go_motor.c ****     {
+ 144              		.loc 1 21 5 view .LVU26
+  21:modules/motor/GOmotor/go_motor.c ****     {
+ 145              		.loc 1 21 40 is_stmt 0 view .LVU27
+ 146 0000 0288     		ldrh	r2, [r0]
+  21:modules/motor/GOmotor/go_motor.c ****     {
+ 147              		.loc 1 21 7 view .LVU28
+ 148 0002 4EF6FD63 		movw	r3, #61181
+ 149 0006 9A42     		cmp	r2, r3
+ 150 0008 42D0     		beq	.L19
+ 151 000a 7047     		bx	lr
+ 152              	.LVL12:
+ 153              	.L12:
+ 154              	.LCFI1:
+ 155              		.cfi_def_cfa_offset 16
+ 156              		.cfi_offset 4, -16
+ 157              		.cfi_offset 5, -12
+ 158              		.cfi_offset 6, -8
+ 159              		.cfi_offset 14, -4
+ 160              	.LBB2:
+  23:modules/motor/GOmotor/go_motor.c ****         {
+ 161              		.loc 1 23 47 is_stmt 1 discriminator 2 view .LVU29
+ 162 000c 0135     		adds	r5, r5, #1
+ 163              	.LVL13:
+ 164              	.L10:
+  23:modules/motor/GOmotor/go_motor.c ****         {
+ 165              		.loc 1 23 30 discriminator 1 view .LVU30
+ 166 000e 032D     		cmp	r5, #3
+ 167 0010 42D8     		bhi	.L20
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s 			page 6
+
+
+  25:modules/motor/GOmotor/go_motor.c ****             {
+ 168              		.loc 1 25 13 view .LVU31
+  25:modules/motor/GOmotor/go_motor.c ****             {
+ 169              		.loc 1 25 33 is_stmt 0 view .LVU32
+ 170 0012 224B     		ldr	r3, .L21
+ 171 0014 53F82530 		ldr	r3, [r3, r5, lsl #2]
+  25:modules/motor/GOmotor/go_motor.c ****             {
+ 172              		.loc 1 25 46 view .LVU33
+ 173 0018 1A7F     		ldrb	r2, [r3, #28]	@ zero_extendqisi2
+  25:modules/motor/GOmotor/go_motor.c ****             {
+ 174              		.loc 1 25 73 view .LVU34
+ 175 001a A178     		ldrb	r1, [r4, #2]	@ zero_extendqisi2
+  25:modules/motor/GOmotor/go_motor.c ****             {
+ 176              		.loc 1 25 15 view .LVU35
+ 177 001c B2EB111F 		cmp	r2, r1, lsr #4
+ 178 0020 F4D1     		bne	.L12
+  27:modules/motor/GOmotor/go_motor.c ****                 go_motor_instance[i]->dt = DWT_GetDeltaT(&go_motor_instance[i]->feed_cnt);
+ 179              		.loc 1 27 17 is_stmt 1 view .LVU36
+ 180 0022 586B     		ldr	r0, [r3, #52]
+ 181 0024 FFF7FEFF 		bl	DaemonReload
+ 182              	.LVL14:
+  28:modules/motor/GOmotor/go_motor.c ****                 if((_instance->recv_buff[14]<<8 | _instance->recv_buff[15]) == crc_ccitt(_instance-
+ 183              		.loc 1 28 17 view .LVU37
+  28:modules/motor/GOmotor/go_motor.c ****                 if((_instance->recv_buff[14]<<8 | _instance->recv_buff[15]) == crc_ccitt(_instance-
+ 184              		.loc 1 28 76 is_stmt 0 view .LVU38
+ 185 0028 1C4B     		ldr	r3, .L21
+ 186 002a 53F82560 		ldr	r6, [r3, r5, lsl #2]
+  28:modules/motor/GOmotor/go_motor.c ****                 if((_instance->recv_buff[14]<<8 | _instance->recv_buff[15]) == crc_ccitt(_instance-
+ 187              		.loc 1 28 44 view .LVU39
+ 188 002e 06F13800 		add	r0, r6, #56
+ 189 0032 FFF7FEFF 		bl	DWT_GetDeltaT
+ 190              	.LVL15:
+  28:modules/motor/GOmotor/go_motor.c ****                 if((_instance->recv_buff[14]<<8 | _instance->recv_buff[15]) == crc_ccitt(_instance-
+ 191              		.loc 1 28 42 discriminator 1 view .LVU40
+ 192 0036 86ED0F0A 		vstr.32	s0, [r6, #60]
+  29:modules/motor/GOmotor/go_motor.c ****                 {
+ 193              		.loc 1 29 17 is_stmt 1 view .LVU41
+  29:modules/motor/GOmotor/go_motor.c ****                 {
+ 194              		.loc 1 29 41 is_stmt 0 view .LVU42
+ 195 003a A37B     		ldrb	r3, [r4, #14]	@ zero_extendqisi2
+  29:modules/motor/GOmotor/go_motor.c ****                 {
+ 196              		.loc 1 29 71 view .LVU43
+ 197 003c E67B     		ldrb	r6, [r4, #15]	@ zero_extendqisi2
+  29:modules/motor/GOmotor/go_motor.c ****                 {
+ 198              		.loc 1 29 49 view .LVU44
+ 199 003e 46EA0326 		orr	r6, r6, r3, lsl #8
+  29:modules/motor/GOmotor/go_motor.c ****                 {
+ 200              		.loc 1 29 80 view .LVU45
+ 201 0042 0E21     		movs	r1, #14
+ 202 0044 2046     		mov	r0, r4
+ 203 0046 FFF7FEFF 		bl	crc_ccitt
+ 204              	.LVL16:
+  29:modules/motor/GOmotor/go_motor.c ****                 {
+ 205              		.loc 1 29 19 discriminator 1 view .LVU46
+ 206 004a 8642     		cmp	r6, r0
+ 207 004c DED1     		bne	.L12
+  31:modules/motor/GOmotor/go_motor.c ****                     go_motor_instance[i]->mes.rot_spd = _instance->recv_buff[5]<<8 | _instance->rec
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s 			page 7
+
+
+ 208              		.loc 1 31 21 is_stmt 1 view .LVU47
+  31:modules/motor/GOmotor/go_motor.c ****                     go_motor_instance[i]->mes.rot_spd = _instance->recv_buff[5]<<8 | _instance->rec
+ 209              		.loc 1 31 76 is_stmt 0 view .LVU48
+ 210 004e E178     		ldrb	r1, [r4, #3]	@ zero_extendqisi2
+  31:modules/motor/GOmotor/go_motor.c ****                     go_motor_instance[i]->mes.rot_spd = _instance->recv_buff[5]<<8 | _instance->rec
+ 211              		.loc 1 31 105 view .LVU49
+ 212 0050 2379     		ldrb	r3, [r4, #4]	@ zero_extendqisi2
+  31:modules/motor/GOmotor/go_motor.c ****                     go_motor_instance[i]->mes.rot_spd = _instance->recv_buff[5]<<8 | _instance->rec
+ 213              		.loc 1 31 38 view .LVU50
+ 214 0052 124A     		ldr	r2, .L21
+ 215 0054 52F82520 		ldr	r2, [r2, r5, lsl #2]
+  31:modules/motor/GOmotor/go_motor.c ****                     go_motor_instance[i]->mes.rot_spd = _instance->recv_buff[5]<<8 | _instance->rec
+ 216              		.loc 1 31 83 view .LVU51
+ 217 0058 43EA0123 		orr	r3, r3, r1, lsl #8
+  31:modules/motor/GOmotor/go_motor.c ****                     go_motor_instance[i]->mes.rot_spd = _instance->recv_buff[5]<<8 | _instance->rec
+ 218              		.loc 1 31 54 view .LVU52
+ 219 005c 9380     		strh	r3, [r2, #4]	@ movhi
+  32:modules/motor/GOmotor/go_motor.c ****                     go_motor_instance[i]->mes.pos = _instance->recv_buff[7]<<24 | _instance->recv_b
+ 220              		.loc 1 32 21 is_stmt 1 view .LVU53
+  32:modules/motor/GOmotor/go_motor.c ****                     go_motor_instance[i]->mes.pos = _instance->recv_buff[7]<<24 | _instance->recv_b
+ 221              		.loc 1 32 77 is_stmt 0 view .LVU54
+ 222 005e 6179     		ldrb	r1, [r4, #5]	@ zero_extendqisi2
+  32:modules/motor/GOmotor/go_motor.c ****                     go_motor_instance[i]->mes.pos = _instance->recv_buff[7]<<24 | _instance->recv_b
+ 223              		.loc 1 32 106 view .LVU55
+ 224 0060 A379     		ldrb	r3, [r4, #6]	@ zero_extendqisi2
+  32:modules/motor/GOmotor/go_motor.c ****                     go_motor_instance[i]->mes.pos = _instance->recv_buff[7]<<24 | _instance->recv_b
+ 225              		.loc 1 32 84 view .LVU56
+ 226 0062 43EA0123 		orr	r3, r3, r1, lsl #8
+  32:modules/motor/GOmotor/go_motor.c ****                     go_motor_instance[i]->mes.pos = _instance->recv_buff[7]<<24 | _instance->recv_b
+ 227              		.loc 1 32 55 view .LVU57
+ 228 0066 D380     		strh	r3, [r2, #6]	@ movhi
+  33:modules/motor/GOmotor/go_motor.c ****                     go_motor_instance[i]->mes.tem = _instance->recv_buff[11];
+ 229              		.loc 1 33 21 is_stmt 1 view .LVU58
+  33:modules/motor/GOmotor/go_motor.c ****                     go_motor_instance[i]->mes.tem = _instance->recv_buff[11];
+ 230              		.loc 1 33 73 is_stmt 0 view .LVU59
+ 231 0068 E179     		ldrb	r1, [r4, #7]	@ zero_extendqisi2
+  33:modules/motor/GOmotor/go_motor.c ****                     go_motor_instance[i]->mes.tem = _instance->recv_buff[11];
+ 232              		.loc 1 33 103 view .LVU60
+ 233 006a 237A     		ldrb	r3, [r4, #8]	@ zero_extendqisi2
+  33:modules/motor/GOmotor/go_motor.c ****                     go_motor_instance[i]->mes.tem = _instance->recv_buff[11];
+ 234              		.loc 1 33 106 view .LVU61
+ 235 006c 1B04     		lsls	r3, r3, #16
+  33:modules/motor/GOmotor/go_motor.c ****                     go_motor_instance[i]->mes.tem = _instance->recv_buff[11];
+ 236              		.loc 1 33 81 view .LVU62
+ 237 006e 43EA0163 		orr	r3, r3, r1, lsl #24
+  33:modules/motor/GOmotor/go_motor.c ****                     go_motor_instance[i]->mes.tem = _instance->recv_buff[11];
+ 238              		.loc 1 33 133 view .LVU63
+ 239 0072 617A     		ldrb	r1, [r4, #9]	@ zero_extendqisi2
+  33:modules/motor/GOmotor/go_motor.c ****                     go_motor_instance[i]->mes.tem = _instance->recv_buff[11];
+ 240              		.loc 1 33 111 view .LVU64
+ 241 0074 43EA0123 		orr	r3, r3, r1, lsl #8
+  33:modules/motor/GOmotor/go_motor.c ****                     go_motor_instance[i]->mes.tem = _instance->recv_buff[11];
+ 242              		.loc 1 33 162 view .LVU65
+ 243 0078 A17A     		ldrb	r1, [r4, #10]	@ zero_extendqisi2
+  33:modules/motor/GOmotor/go_motor.c ****                     go_motor_instance[i]->mes.tem = _instance->recv_buff[11];
+ 244              		.loc 1 33 140 view .LVU66
+ 245 007a 0B43     		orrs	r3, r3, r1
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s 			page 8
+
+
+  33:modules/motor/GOmotor/go_motor.c ****                     go_motor_instance[i]->mes.tem = _instance->recv_buff[11];
+ 246              		.loc 1 33 51 view .LVU67
+ 247 007c 9360     		str	r3, [r2, #8]
+  34:modules/motor/GOmotor/go_motor.c ****                     go_motor_instance[i]->mes.wrong = _instance->recv_buff[12]>>5;
+ 248              		.loc 1 34 21 is_stmt 1 view .LVU68
+  34:modules/motor/GOmotor/go_motor.c ****                     go_motor_instance[i]->mes.wrong = _instance->recv_buff[12]>>5;
+ 249              		.loc 1 34 73 is_stmt 0 view .LVU69
+ 250 007e E37A     		ldrb	r3, [r4, #11]	@ zero_extendqisi2
+  34:modules/motor/GOmotor/go_motor.c ****                     go_motor_instance[i]->mes.wrong = _instance->recv_buff[12]>>5;
+ 251              		.loc 1 34 51 view .LVU70
+ 252 0080 1373     		strb	r3, [r2, #12]
+  35:modules/motor/GOmotor/go_motor.c ****                     go_motor_instance[i]->rs485_flag = 1;
+ 253              		.loc 1 35 21 is_stmt 1 view .LVU71
+  35:modules/motor/GOmotor/go_motor.c ****                     go_motor_instance[i]->rs485_flag = 1;
+ 254              		.loc 1 35 75 is_stmt 0 view .LVU72
+ 255 0082 237B     		ldrb	r3, [r4, #12]	@ zero_extendqisi2
+  35:modules/motor/GOmotor/go_motor.c ****                     go_motor_instance[i]->rs485_flag = 1;
+ 256              		.loc 1 35 53 view .LVU73
+ 257 0084 5B09     		lsrs	r3, r3, #5
+ 258 0086 5373     		strb	r3, [r2, #13]
+  36:modules/motor/GOmotor/go_motor.c ****                 }
+ 259              		.loc 1 36 21 is_stmt 1 view .LVU74
+  36:modules/motor/GOmotor/go_motor.c ****                 }
+ 260              		.loc 1 36 54 is_stmt 0 view .LVU75
+ 261 0088 0123     		movs	r3, #1
+ 262 008a 82F83330 		strb	r3, [r2, #51]
+ 263 008e BDE7     		b	.L12
+ 264              	.LVL17:
+ 265              	.L19:
+ 266              	.LCFI2:
+ 267              		.cfi_def_cfa_offset 0
+ 268              		.cfi_restore 4
+ 269              		.cfi_restore 5
+ 270              		.cfi_restore 6
+ 271              		.cfi_restore 14
+  36:modules/motor/GOmotor/go_motor.c ****                 }
+ 272              		.loc 1 36 54 view .LVU76
+ 273              	.LBE2:
+  18:modules/motor/GOmotor/go_motor.c ****     
+ 274              		.loc 1 18 1 view .LVU77
+ 275 0090 70B5     		push	{r4, r5, r6, lr}
+ 276              	.LCFI3:
+ 277              		.cfi_def_cfa_offset 16
+ 278              		.cfi_offset 4, -16
+ 279              		.cfi_offset 5, -12
+ 280              		.cfi_offset 6, -8
+ 281              		.cfi_offset 14, -4
+ 282 0092 0446     		mov	r4, r0
+ 283              	.LBB3:
+  23:modules/motor/GOmotor/go_motor.c ****         {
+ 284              		.loc 1 23 21 view .LVU78
+ 285 0094 0025     		movs	r5, #0
+ 286 0096 BAE7     		b	.L10
+ 287              	.LVL18:
+ 288              	.L20:
+  23:modules/motor/GOmotor/go_motor.c ****         {
+ 289              		.loc 1 23 21 view .LVU79
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s 			page 9
+
+
+ 290              	.LBE3:
+  43:modules/motor/GOmotor/go_motor.c **** 
+ 291              		.loc 1 43 1 view .LVU80
+ 292 0098 70BD     		pop	{r4, r5, r6, pc}
+ 293              	.LVL19:
+ 294              	.L22:
+  43:modules/motor/GOmotor/go_motor.c **** 
+ 295              		.loc 1 43 1 view .LVU81
+ 296 009a 00BF     		.align	2
+ 297              	.L21:
+ 298 009c 00000000 		.word	go_motor_instance
+ 299              		.cfi_endproc
+ 300              	.LFE404:
+ 302              		.section	.text.GOMotorPacker,"ax",%progbits
+ 303              		.align	1
+ 304              		.syntax unified
+ 305              		.thumb
+ 306              		.thumb_func
+ 308              	GOMotorPacker:
+ 309              	.LVL20:
+ 310              	.LFB406:
+  49:modules/motor/GOmotor/go_motor.c **** 
+  50:modules/motor/GOmotor/go_motor.c **** static void GOMotorPacker(GOMotorInstance* _instance)
+  51:modules/motor/GOmotor/go_motor.c **** {
+ 311              		.loc 1 51 1 is_stmt 1 view -0
+ 312              		.cfi_startproc
+ 313              		@ args = 0, pretend = 0, frame = 0
+ 314              		@ frame_needed = 0, uses_anonymous_args = 0
+ 315              		.loc 1 51 1 is_stmt 0 view .LVU83
+ 316 0000 10B5     		push	{r4, lr}
+ 317              	.LCFI4:
+ 318              		.cfi_def_cfa_offset 8
+ 319              		.cfi_offset 4, -8
+ 320              		.cfi_offset 14, -4
+ 321 0002 0446     		mov	r4, r0
+  52:modules/motor/GOmotor/go_motor.c ****     _instance->ctrl_send.head[0] = 0xfe;
+ 322              		.loc 1 52 5 is_stmt 1 view .LVU84
+ 323              		.loc 1 52 34 is_stmt 0 view .LVU85
+ 324 0004 FE23     		movs	r3, #254
+ 325 0006 80F82030 		strb	r3, [r0, #32]
+  53:modules/motor/GOmotor/go_motor.c ****     _instance->ctrl_send.head[1] = 0xee;
+ 326              		.loc 1 53 5 is_stmt 1 view .LVU86
+ 327              		.loc 1 53 34 is_stmt 0 view .LVU87
+ 328 000a EE23     		movs	r3, #238
+ 329 000c 80F82130 		strb	r3, [r0, #33]
+  54:modules/motor/GOmotor/go_motor.c ****     _instance->ctrl_send.Set = _instance->ctrl_set.ID<<4 | _instance->ctrl_set.Mode<<1;
+ 330              		.loc 1 54 5 is_stmt 1 view .LVU88
+ 331              		.loc 1 54 51 is_stmt 0 view .LVU89
+ 332 0010 027F     		ldrb	r2, [r0, #28]	@ zero_extendqisi2
+ 333              		.loc 1 54 79 view .LVU90
+ 334 0012 437F     		ldrb	r3, [r0, #29]	@ zero_extendqisi2
+ 335              		.loc 1 54 58 view .LVU91
+ 336 0014 5B00     		lsls	r3, r3, #1
+ 337 0016 43EA0213 		orr	r3, r3, r2, lsl #4
+ 338              		.loc 1 54 30 view .LVU92
+ 339 001a 80F82230 		strb	r3, [r0, #34]
+  55:modules/motor/GOmotor/go_motor.c ****     _instance->ctrl_send.tqr_set = _instance->ctrl_set.tqr_ft * 256;
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s 			page 10
+
+
+ 340              		.loc 1 55 5 is_stmt 1 view .LVU93
+ 341              		.loc 1 55 55 is_stmt 0 view .LVU94
+ 342 001e 038A     		ldrh	r3, [r0, #16]
+ 343              		.loc 1 55 63 view .LVU95
+ 344 0020 1B02     		lsls	r3, r3, #8
+ 345              		.loc 1 55 34 view .LVU96
+ 346 0022 A0F82330 		strh	r3, [r0, #35]	@ unaligned
+  56:modules/motor/GOmotor/go_motor.c ****     _instance->ctrl_send.spd_set = _instance->ctrl_set.spd_des * 128 / PI;
+ 347              		.loc 1 56 5 is_stmt 1 view .LVU97
+ 348              		.loc 1 56 55 is_stmt 0 view .LVU98
+ 349 0026 B0F91230 		ldrsh	r3, [r0, #18]
+ 350              		.loc 1 56 64 view .LVU99
+ 351 002a DB01     		lsls	r3, r3, #7
+ 352              		.loc 1 56 70 view .LVU100
+ 353 002c 07EE903A 		vmov	s15, r3	@ int
+ 354 0030 F8EEE77A 		vcvt.f32.s32	s15, s15
+ 355 0034 DFED156A 		vldr.32	s13, .L25
+ 356 0038 87EEA67A 		vdiv.f32	s14, s15, s13
+ 357              		.loc 1 56 34 view .LVU101
+ 358 003c BDEEC77A 		vcvt.s32.f32	s14, s14
+ 359 0040 17EE103A 		vmov	r3, s14	@ int
+ 360 0044 A0F82530 		strh	r3, [r0, #37]	@ unaligned
+  57:modules/motor/GOmotor/go_motor.c ****     _instance->ctrl_send.pos_set = _instance->ctrl_set.pos_des * 16384 / PI;
+ 361              		.loc 1 57 5 is_stmt 1 view .LVU102
+ 362              		.loc 1 57 55 is_stmt 0 view .LVU103
+ 363 0048 4369     		ldr	r3, [r0, #20]
+ 364              		.loc 1 57 64 view .LVU104
+ 365 004a 9B03     		lsls	r3, r3, #14
+ 366              		.loc 1 57 72 view .LVU105
+ 367 004c 07EE903A 		vmov	s15, r3	@ int
+ 368 0050 F8EEE77A 		vcvt.f32.s32	s15, s15
+ 369 0054 87EEA67A 		vdiv.f32	s14, s15, s13
+ 370              		.loc 1 57 34 view .LVU106
+ 371 0058 BDEEC77A 		vcvt.s32.f32	s14, s14
+ 372 005c 17EE103A 		vmov	r3, s14	@ int
+ 373 0060 C0F82730 		str	r3, [r0, #39]	@ unaligned
+  58:modules/motor/GOmotor/go_motor.c ****     _instance->ctrl_send.Kpos = _instance->ctrl_set.Kp * 1280;
+ 374              		.loc 1 58 5 is_stmt 1 view .LVU107
+ 375              		.loc 1 58 52 is_stmt 0 view .LVU108
+ 376 0064 038B     		ldrh	r3, [r0, #24]
+ 377              		.loc 1 58 56 view .LVU109
+ 378 0066 03EB8303 		add	r3, r3, r3, lsl #2
+ 379 006a 1B02     		lsls	r3, r3, #8
+ 380              		.loc 1 58 31 view .LVU110
+ 381 006c A0F82B30 		strh	r3, [r0, #43]	@ unaligned
+  59:modules/motor/GOmotor/go_motor.c ****     _instance->ctrl_send.Kspd = _instance->ctrl_set.Kd * 1280;
+ 382              		.loc 1 59 5 is_stmt 1 view .LVU111
+ 383              		.loc 1 59 52 is_stmt 0 view .LVU112
+ 384 0070 438B     		ldrh	r3, [r0, #26]
+ 385              		.loc 1 59 56 view .LVU113
+ 386 0072 03EB8303 		add	r3, r3, r3, lsl #2
+ 387 0076 1B02     		lsls	r3, r3, #8
+ 388              		.loc 1 59 31 view .LVU114
+ 389 0078 A0F82D30 		strh	r3, [r0, #45]	@ unaligned
+  60:modules/motor/GOmotor/go_motor.c ****     _instance->ctrl_send.crc = crc_ccitt(&_instance->ctrl_send, 14);
+ 390              		.loc 1 60 5 is_stmt 1 view .LVU115
+ 391              		.loc 1 60 32 is_stmt 0 view .LVU116
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s 			page 11
+
+
+ 392 007c 0E21     		movs	r1, #14
+ 393 007e 2030     		adds	r0, r0, #32
+ 394              	.LVL21:
+ 395              		.loc 1 60 32 view .LVU117
+ 396 0080 FFF7FEFF 		bl	crc_ccitt
+ 397              	.LVL22:
+ 398              		.loc 1 60 30 discriminator 1 view .LVU118
+ 399 0084 A4F82F00 		strh	r0, [r4, #47]	@ unaligned
+  61:modules/motor/GOmotor/go_motor.c **** }
+ 400              		.loc 1 61 1 view .LVU119
+ 401 0088 10BD     		pop	{r4, pc}
+ 402              	.LVL23:
+ 403              	.L26:
+ 404              		.loc 1 61 1 view .LVU120
+ 405 008a 00BF     		.align	2
+ 406              	.L25:
+ 407 008c DB0F4940 		.word	1078530011
+ 408              		.cfi_endproc
+ 409              	.LFE406:
+ 411              		.section	.text.GOMotorSend,"ax",%progbits
+ 412              		.align	1
+ 413              		.syntax unified
+ 414              		.thumb
+ 415              		.thumb_func
+ 417              	GOMotorSend:
+ 418              	.LVL24:
+ 419              	.LFB407:
+  62:modules/motor/GOmotor/go_motor.c **** 
+  63:modules/motor/GOmotor/go_motor.c **** static void GOMotorSend(GOMotorInstance* _instance)
+  64:modules/motor/GOmotor/go_motor.c **** {
+ 420              		.loc 1 64 1 is_stmt 1 view -0
+ 421              		.cfi_startproc
+ 422              		@ args = 0, pretend = 0, frame = 0
+ 423              		@ frame_needed = 0, uses_anonymous_args = 0
+ 424              		.loc 1 64 1 is_stmt 0 view .LVU122
+ 425 0000 10B5     		push	{r4, lr}
+ 426              	.LCFI5:
+ 427              		.cfi_def_cfa_offset 8
+ 428              		.cfi_offset 4, -8
+ 429              		.cfi_offset 14, -4
+ 430 0002 0446     		mov	r4, r0
+  65:modules/motor/GOmotor/go_motor.c ****     GOMotorPacker(_instance);
+ 431              		.loc 1 65 5 is_stmt 1 view .LVU123
+ 432 0004 FFF7FEFF 		bl	GOMotorPacker
+ 433              	.LVL25:
+  66:modules/motor/GOmotor/go_motor.c ****     if(_instance->rs485_flag == 1)
+ 434              		.loc 1 66 5 view .LVU124
+ 435              		.loc 1 66 17 is_stmt 0 view .LVU125
+ 436 0008 94F83330 		ldrb	r3, [r4, #51]	@ zero_extendqisi2
+ 437              		.loc 1 66 7 view .LVU126
+ 438 000c 012B     		cmp	r3, #1
+ 439 000e 00D0     		beq	.L30
+ 440              	.L27:
+  67:modules/motor/GOmotor/go_motor.c ****     {
+  68:modules/motor/GOmotor/go_motor.c ****         USARTSend(_instance->motor_usart, (uint8_t*)&_instance->ctrl_send, 17, USART_TRANSFER_DMA);
+  69:modules/motor/GOmotor/go_motor.c ****         _instance->rs485_flag = 0;
+  70:modules/motor/GOmotor/go_motor.c ****     }
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s 			page 12
+
+
+  71:modules/motor/GOmotor/go_motor.c **** }
+ 441              		.loc 1 71 1 view .LVU127
+ 442 0010 10BD     		pop	{r4, pc}
+ 443              	.LVL26:
+ 444              	.L30:
+  68:modules/motor/GOmotor/go_motor.c ****         _instance->rs485_flag = 0;
+ 445              		.loc 1 68 9 is_stmt 1 view .LVU128
+  68:modules/motor/GOmotor/go_motor.c ****         _instance->rs485_flag = 0;
+ 446              		.loc 1 68 53 is_stmt 0 view .LVU129
+ 447 0012 2146     		mov	r1, r4
+  68:modules/motor/GOmotor/go_motor.c ****         _instance->rs485_flag = 0;
+ 448              		.loc 1 68 9 view .LVU130
+ 449 0014 51F8200B 		ldr	r0, [r1], #32
+ 450 0018 0323     		movs	r3, #3
+ 451 001a 1122     		movs	r2, #17
+ 452 001c FFF7FEFF 		bl	USARTSend
+ 453              	.LVL27:
+  69:modules/motor/GOmotor/go_motor.c ****     }
+ 454              		.loc 1 69 9 is_stmt 1 view .LVU131
+  69:modules/motor/GOmotor/go_motor.c ****     }
+ 455              		.loc 1 69 31 is_stmt 0 view .LVU132
+ 456 0020 0023     		movs	r3, #0
+ 457 0022 84F83330 		strb	r3, [r4, #51]
+ 458              		.loc 1 71 1 view .LVU133
+ 459 0026 F3E7     		b	.L27
+ 460              		.cfi_endproc
+ 461              	.LFE407:
+ 463              		.section	.text.GOMotorEnable,"ax",%progbits
+ 464              		.align	1
+ 465              		.syntax unified
+ 466              		.thumb
+ 467              		.thumb_func
+ 469              	GOMotorEnable:
+ 470              	.LVL28:
+ 471              	.LFB408:
+  72:modules/motor/GOmotor/go_motor.c **** 
+  73:modules/motor/GOmotor/go_motor.c **** 
+  74:modules/motor/GOmotor/go_motor.c **** static void GOMotorEnable(GOMotorInstance* _instance)
+  75:modules/motor/GOmotor/go_motor.c **** {
+ 472              		.loc 1 75 1 is_stmt 1 view -0
+ 473              		.cfi_startproc
+ 474              		@ args = 0, pretend = 0, frame = 0
+ 475              		@ frame_needed = 0, uses_anonymous_args = 0
+ 476              		.loc 1 75 1 is_stmt 0 view .LVU135
+ 477 0000 08B5     		push	{r3, lr}
+ 478              	.LCFI6:
+ 479              		.cfi_def_cfa_offset 8
+ 480              		.cfi_offset 3, -8
+ 481              		.cfi_offset 14, -4
+  76:modules/motor/GOmotor/go_motor.c ****     _instance->stop_flag = MOTOR_ENALBED;
+ 482              		.loc 1 76 5 is_stmt 1 view .LVU136
+ 483              		.loc 1 76 26 is_stmt 0 view .LVU137
+ 484 0002 0122     		movs	r2, #1
+ 485 0004 80F83220 		strb	r2, [r0, #50]
+  77:modules/motor/GOmotor/go_motor.c ****     _instance->ctrl_set.Mode = foc;
+ 486              		.loc 1 77 5 is_stmt 1 view .LVU138
+ 487              		.loc 1 77 30 is_stmt 0 view .LVU139
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s 			page 13
+
+
+ 488 0008 4277     		strb	r2, [r0, #29]
+  78:modules/motor/GOmotor/go_motor.c ****     _instance->rs485_flag = 1;
+ 489              		.loc 1 78 5 is_stmt 1 view .LVU140
+ 490              		.loc 1 78 27 is_stmt 0 view .LVU141
+ 491 000a 80F83320 		strb	r2, [r0, #51]
+  79:modules/motor/GOmotor/go_motor.c ****     GOMotorSend(_instance);
+ 492              		.loc 1 79 5 is_stmt 1 view .LVU142
+ 493 000e FFF7FEFF 		bl	GOMotorSend
+ 494              	.LVL29:
+  80:modules/motor/GOmotor/go_motor.c **** }
+ 495              		.loc 1 80 1 is_stmt 0 view .LVU143
+ 496 0012 08BD     		pop	{r3, pc}
+ 497              		.cfi_endproc
+ 498              	.LFE408:
+ 500              		.section	.text.GOMotorTask,"ax",%progbits
+ 501              		.align	1
+ 502              		.global	GOMotorTask
+ 503              		.syntax unified
+ 504              		.thumb
+ 505              		.thumb_func
+ 507              	GOMotorTask:
+ 508              	.LVL30:
+ 509              	.LFB410:
+  81:modules/motor/GOmotor/go_motor.c **** 
+  82:modules/motor/GOmotor/go_motor.c **** GOMotorInstance *GOmotorInit(Other_Motor_Init_Config_s config)
+  83:modules/motor/GOmotor/go_motor.c **** {
+  84:modules/motor/GOmotor/go_motor.c ****     GOMotorInstance *instance = (GOMotorInstance*)malloc(sizeof(GOMotorInstance));
+  85:modules/motor/GOmotor/go_motor.c ****     memset(instance, 0, sizeof(GOMotorInstance));
+  86:modules/motor/GOmotor/go_motor.c **** 
+  87:modules/motor/GOmotor/go_motor.c ****     instance->ctrl_set.ID = config.conf.ID;
+  88:modules/motor/GOmotor/go_motor.c ****     instance->ctrl_set.Kp = config.conf.Kp;
+  89:modules/motor/GOmotor/go_motor.c ****     instance->ctrl_set.Kd = config.conf.Kd;
+  90:modules/motor/GOmotor/go_motor.c ****     instance->ctrl_set.Mode = config.conf.Mode;
+  91:modules/motor/GOmotor/go_motor.c ****     config.usart_init_config.module_callback = DecodeGOIMotor;
+  92:modules/motor/GOmotor/go_motor.c ****     config.usart_init_config.recv_buff_size = 8*sizeof(char);
+  93:modules/motor/GOmotor/go_motor.c ****     instance->motor_usart = USARTRegister(&config.usart_init_config);
+  94:modules/motor/GOmotor/go_motor.c **** 
+  95:modules/motor/GOmotor/go_motor.c ****     // 注册守护线程
+  96:modules/motor/GOmotor/go_motor.c ****     Daemon_Init_Config_s daemon_config = {
+  97:modules/motor/GOmotor/go_motor.c ****         .callback = GOMotorLostCallback,
+  98:modules/motor/GOmotor/go_motor.c ****         .owner_id = instance,
+  99:modules/motor/GOmotor/go_motor.c ****         .reload_count = 20, // 200ms未收到数据则丢失
+ 100:modules/motor/GOmotor/go_motor.c ****     };
+ 101:modules/motor/GOmotor/go_motor.c ****     instance->daemon = DaemonRegister(&daemon_config);
+ 102:modules/motor/GOmotor/go_motor.c **** 
+ 103:modules/motor/GOmotor/go_motor.c ****     GOMotorEnable(instance);
+ 104:modules/motor/GOmotor/go_motor.c ****     go_motor_instance[idx++] = instance;
+ 105:modules/motor/GOmotor/go_motor.c ****     return instance;
+ 106:modules/motor/GOmotor/go_motor.c **** }
+ 107:modules/motor/GOmotor/go_motor.c **** 
+ 108:modules/motor/GOmotor/go_motor.c **** //@Todo: 目前只实现了力控，更多位控PID等请自行添加
+ 109:modules/motor/GOmotor/go_motor.c **** void GOMotorTask(void const *argument)
+ 110:modules/motor/GOmotor/go_motor.c **** {
+ 510              		.loc 1 110 1 is_stmt 1 view -0
+ 511              		.cfi_startproc
+ 512              		@ args = 0, pretend = 0, frame = 0
+ 513              		@ frame_needed = 0, uses_anonymous_args = 0
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s 			page 14
+
+
+ 514              		.loc 1 110 1 is_stmt 0 view .LVU145
+ 515 0000 10B5     		push	{r4, lr}
+ 516              	.LCFI7:
+ 517              		.cfi_def_cfa_offset 8
+ 518              		.cfi_offset 4, -8
+ 519              		.cfi_offset 14, -4
+ 520 0002 0446     		mov	r4, r0
+ 111:modules/motor/GOmotor/go_motor.c ****     GOMotorInstance *motor = (GOMotorInstance *)argument;
+ 521              		.loc 1 111 5 is_stmt 1 view .LVU146
+ 522              	.LVL31:
+ 523              	.L34:
+ 112:modules/motor/GOmotor/go_motor.c ****     while (1)
+ 524              		.loc 1 112 5 view .LVU147
+ 113:modules/motor/GOmotor/go_motor.c ****     {
+ 114:modules/motor/GOmotor/go_motor.c ****         go_motor_instance[0]->ctrl_set.tqr_ft = 1;
+ 525              		.loc 1 114 9 view .LVU148
+ 526              		.loc 1 114 26 is_stmt 0 view .LVU149
+ 527 0004 054B     		ldr	r3, .L36
+ 528 0006 1B68     		ldr	r3, [r3]
+ 529              		.loc 1 114 47 view .LVU150
+ 530 0008 0122     		movs	r2, #1
+ 531 000a 1A82     		strh	r2, [r3, #16]	@ movhi
+ 115:modules/motor/GOmotor/go_motor.c ****         GOMotorSend(motor);
+ 532              		.loc 1 115 9 is_stmt 1 view .LVU151
+ 533 000c 2046     		mov	r0, r4
+ 534 000e FFF7FEFF 		bl	GOMotorSend
+ 535              	.LVL32:
+ 116:modules/motor/GOmotor/go_motor.c ****         osDelay(2);
+ 536              		.loc 1 116 9 discriminator 1 view .LVU152
+ 537 0012 0220     		movs	r0, #2
+ 538 0014 FFF7FEFF 		bl	osDelay
+ 539              	.LVL33:
+ 112:modules/motor/GOmotor/go_motor.c ****     {
+ 540              		.loc 1 112 11 view .LVU153
+ 541 0018 F4E7     		b	.L34
+ 542              	.L37:
+ 543 001a 00BF     		.align	2
+ 544              	.L36:
+ 545 001c 00000000 		.word	go_motor_instance
+ 546              		.cfi_endproc
+ 547              	.LFE410:
+ 549              		.section	.text.GOmotorInit,"ax",%progbits
+ 550              		.align	1
+ 551              		.global	GOmotorInit
+ 552              		.syntax unified
+ 553              		.thumb
+ 554              		.thumb_func
+ 556              	GOmotorInit:
+ 557              	.LFB409:
+  83:modules/motor/GOmotor/go_motor.c ****     GOMotorInstance *instance = (GOMotorInstance*)malloc(sizeof(GOMotorInstance));
+ 558              		.loc 1 83 1 view -0
+ 559              		.cfi_startproc
+ 560              		@ args = 32, pretend = 16, frame = 16
+ 561              		@ frame_needed = 0, uses_anonymous_args = 0
+ 562 0000 84B0     		sub	sp, sp, #16
+ 563              	.LCFI8:
+ 564              		.cfi_def_cfa_offset 16
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s 			page 15
+
+
+ 565 0002 10B5     		push	{r4, lr}
+ 566              	.LCFI9:
+ 567              		.cfi_def_cfa_offset 24
+ 568              		.cfi_offset 4, -24
+ 569              		.cfi_offset 14, -20
+ 570 0004 84B0     		sub	sp, sp, #16
+ 571              	.LCFI10:
+ 572              		.cfi_def_cfa_offset 40
+ 573 0006 06AC     		add	r4, sp, #24
+ 574 0008 84E80F00 		stm	r4, {r0, r1, r2, r3}
+  84:modules/motor/GOmotor/go_motor.c ****     memset(instance, 0, sizeof(GOMotorInstance));
+ 575              		.loc 1 84 5 view .LVU155
+  84:modules/motor/GOmotor/go_motor.c ****     memset(instance, 0, sizeof(GOMotorInstance));
+ 576              		.loc 1 84 51 is_stmt 0 view .LVU156
+ 577 000c 4020     		movs	r0, #64
+ 578 000e FFF7FEFF 		bl	malloc
+ 579              	.LVL34:
+ 580 0012 0446     		mov	r4, r0
+ 581              	.LVL35:
+  85:modules/motor/GOmotor/go_motor.c **** 
+ 582              		.loc 1 85 5 is_stmt 1 view .LVU157
+ 583 0014 4022     		movs	r2, #64
+ 584 0016 0021     		movs	r1, #0
+ 585 0018 FFF7FEFF 		bl	memset
+ 586              	.LVL36:
+  87:modules/motor/GOmotor/go_motor.c ****     instance->ctrl_set.Kp = config.conf.Kp;
+ 587              		.loc 1 87 5 view .LVU158
+  87:modules/motor/GOmotor/go_motor.c ****     instance->ctrl_set.Kp = config.conf.Kp;
+ 588              		.loc 1 87 40 is_stmt 0 view .LVU159
+ 589 001c 9DF82430 		ldrb	r3, [sp, #36]	@ zero_extendqisi2
+  87:modules/motor/GOmotor/go_motor.c ****     instance->ctrl_set.Kp = config.conf.Kp;
+ 590              		.loc 1 87 27 view .LVU160
+ 591 0020 2377     		strb	r3, [r4, #28]
+  88:modules/motor/GOmotor/go_motor.c ****     instance->ctrl_set.Kd = config.conf.Kd;
+ 592              		.loc 1 88 5 is_stmt 1 view .LVU161
+  88:modules/motor/GOmotor/go_motor.c ****     instance->ctrl_set.Kd = config.conf.Kd;
+ 593              		.loc 1 88 40 is_stmt 0 view .LVU162
+ 594 0022 BDF92030 		ldrsh	r3, [sp, #32]
+  88:modules/motor/GOmotor/go_motor.c ****     instance->ctrl_set.Kd = config.conf.Kd;
+ 595              		.loc 1 88 27 view .LVU163
+ 596 0026 2383     		strh	r3, [r4, #24]	@ movhi
+  89:modules/motor/GOmotor/go_motor.c ****     instance->ctrl_set.Mode = config.conf.Mode;
+ 597              		.loc 1 89 5 is_stmt 1 view .LVU164
+  89:modules/motor/GOmotor/go_motor.c ****     instance->ctrl_set.Mode = config.conf.Mode;
+ 598              		.loc 1 89 40 is_stmt 0 view .LVU165
+ 599 0028 BDF92230 		ldrsh	r3, [sp, #34]
+  89:modules/motor/GOmotor/go_motor.c ****     instance->ctrl_set.Mode = config.conf.Mode;
+ 600              		.loc 1 89 27 view .LVU166
+ 601 002c 6383     		strh	r3, [r4, #26]	@ movhi
+  90:modules/motor/GOmotor/go_motor.c ****     config.usart_init_config.module_callback = DecodeGOIMotor;
+ 602              		.loc 1 90 5 is_stmt 1 view .LVU167
+  90:modules/motor/GOmotor/go_motor.c ****     config.usart_init_config.module_callback = DecodeGOIMotor;
+ 603              		.loc 1 90 42 is_stmt 0 view .LVU168
+ 604 002e 9DF82530 		ldrb	r3, [sp, #37]	@ zero_extendqisi2
+  90:modules/motor/GOmotor/go_motor.c ****     config.usart_init_config.module_callback = DecodeGOIMotor;
+ 605              		.loc 1 90 29 view .LVU169
+ 606 0032 6377     		strb	r3, [r4, #29]
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s 			page 16
+
+
+  91:modules/motor/GOmotor/go_motor.c ****     config.usart_init_config.recv_buff_size = 8*sizeof(char);
+ 607              		.loc 1 91 5 is_stmt 1 view .LVU170
+  91:modules/motor/GOmotor/go_motor.c ****     config.usart_init_config.recv_buff_size = 8*sizeof(char);
+ 608              		.loc 1 91 46 is_stmt 0 view .LVU171
+ 609 0034 134B     		ldr	r3, .L40
+ 610 0036 0D93     		str	r3, [sp, #52]
+  92:modules/motor/GOmotor/go_motor.c ****     instance->motor_usart = USARTRegister(&config.usart_init_config);
+ 611              		.loc 1 92 5 is_stmt 1 view .LVU172
+  92:modules/motor/GOmotor/go_motor.c ****     instance->motor_usart = USARTRegister(&config.usart_init_config);
+ 612              		.loc 1 92 45 is_stmt 0 view .LVU173
+ 613 0038 06A8     		add	r0, sp, #24
+ 614 003a 0823     		movs	r3, #8
+ 615 003c 00F8143F 		strb	r3, [r0, #20]!
+  93:modules/motor/GOmotor/go_motor.c **** 
+ 616              		.loc 1 93 5 is_stmt 1 view .LVU174
+  93:modules/motor/GOmotor/go_motor.c **** 
+ 617              		.loc 1 93 29 is_stmt 0 view .LVU175
+ 618 0040 FFF7FEFF 		bl	USARTRegister
+ 619              	.LVL37:
+  93:modules/motor/GOmotor/go_motor.c **** 
+ 620              		.loc 1 93 27 discriminator 1 view .LVU176
+ 621 0044 2060     		str	r0, [r4]
+  96:modules/motor/GOmotor/go_motor.c ****         .callback = GOMotorLostCallback,
+ 622              		.loc 1 96 5 is_stmt 1 view .LVU177
+  96:modules/motor/GOmotor/go_motor.c ****         .callback = GOMotorLostCallback,
+ 623              		.loc 1 96 26 is_stmt 0 view .LVU178
+ 624 0046 0023     		movs	r3, #0
+ 625 0048 0193     		str	r3, [sp, #4]
+ 626 004a 0293     		str	r3, [sp, #8]
+ 627 004c 0393     		str	r3, [sp, #12]
+ 628 004e 1423     		movs	r3, #20
+ 629 0050 ADF80430 		strh	r3, [sp, #4]	@ movhi
+ 630 0054 0C4B     		ldr	r3, .L40+4
+ 631 0056 0293     		str	r3, [sp, #8]
+ 632 0058 0394     		str	r4, [sp, #12]
+ 101:modules/motor/GOmotor/go_motor.c **** 
+ 633              		.loc 1 101 5 is_stmt 1 view .LVU179
+ 101:modules/motor/GOmotor/go_motor.c **** 
+ 634              		.loc 1 101 24 is_stmt 0 view .LVU180
+ 635 005a 01A8     		add	r0, sp, #4
+ 636 005c FFF7FEFF 		bl	DaemonRegister
+ 637              	.LVL38:
+ 101:modules/motor/GOmotor/go_motor.c **** 
+ 638              		.loc 1 101 22 discriminator 1 view .LVU181
+ 639 0060 6063     		str	r0, [r4, #52]
+ 103:modules/motor/GOmotor/go_motor.c ****     go_motor_instance[idx++] = instance;
+ 640              		.loc 1 103 5 is_stmt 1 view .LVU182
+ 641 0062 2046     		mov	r0, r4
+ 642 0064 FFF7FEFF 		bl	GOMotorEnable
+ 643              	.LVL39:
+ 104:modules/motor/GOmotor/go_motor.c ****     return instance;
+ 644              		.loc 1 104 5 view .LVU183
+ 104:modules/motor/GOmotor/go_motor.c ****     return instance;
+ 645              		.loc 1 104 26 is_stmt 0 view .LVU184
+ 646 0068 084A     		ldr	r2, .L40+8
+ 647 006a 1378     		ldrb	r3, [r2]	@ zero_extendqisi2
+ 648 006c 591C     		adds	r1, r3, #1
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s 			page 17
+
+
+ 649 006e 1170     		strb	r1, [r2]
+ 104:modules/motor/GOmotor/go_motor.c ****     return instance;
+ 650              		.loc 1 104 30 view .LVU185
+ 651 0070 074A     		ldr	r2, .L40+12
+ 652 0072 42F82340 		str	r4, [r2, r3, lsl #2]
+ 105:modules/motor/GOmotor/go_motor.c **** }
+ 653              		.loc 1 105 5 is_stmt 1 view .LVU186
+ 106:modules/motor/GOmotor/go_motor.c **** 
+ 654              		.loc 1 106 1 is_stmt 0 view .LVU187
+ 655 0076 2046     		mov	r0, r4
+ 656 0078 04B0     		add	sp, sp, #16
+ 657              	.LCFI11:
+ 658              		.cfi_def_cfa_offset 24
+ 659              		@ sp needed
+ 660 007a BDE81040 		pop	{r4, lr}
+ 661              	.LCFI12:
+ 662              		.cfi_restore 14
+ 663              		.cfi_restore 4
+ 664              		.cfi_def_cfa_offset 16
+ 665              	.LVL40:
+ 106:modules/motor/GOmotor/go_motor.c **** 
+ 666              		.loc 1 106 1 view .LVU188
+ 667 007e 04B0     		add	sp, sp, #16
+ 668              	.LCFI13:
+ 669              		.cfi_def_cfa_offset 0
+ 670 0080 7047     		bx	lr
+ 671              	.L41:
+ 672 0082 00BF     		.align	2
+ 673              	.L40:
+ 674 0084 00000000 		.word	DecodeGOIMotor
+ 675 0088 00000000 		.word	GOMotorLostCallback
+ 676 008c 00000000 		.word	idx
+ 677 0090 00000000 		.word	go_motor_instance
+ 678              		.cfi_endproc
+ 679              	.LFE409:
+ 681              		.section	.text.GOMotorControlInit,"ax",%progbits
+ 682              		.align	1
+ 683              		.global	GOMotorControlInit
+ 684              		.syntax unified
+ 685              		.thumb
+ 686              		.thumb_func
+ 688              	GOMotorControlInit:
+ 689              	.LFB411:
+ 117:modules/motor/GOmotor/go_motor.c ****     }
+ 118:modules/motor/GOmotor/go_motor.c **** }
+ 119:modules/motor/GOmotor/go_motor.c **** void GOMotorControlInit()
+ 120:modules/motor/GOmotor/go_motor.c **** {
+ 690              		.loc 1 120 1 is_stmt 1 view -0
+ 691              		.cfi_startproc
+ 692              		@ args = 0, pretend = 0, frame = 40
+ 693              		@ frame_needed = 0, uses_anonymous_args = 0
+ 694 0000 30B5     		push	{r4, r5, lr}
+ 695              	.LCFI14:
+ 696              		.cfi_def_cfa_offset 12
+ 697              		.cfi_offset 4, -12
+ 698              		.cfi_offset 5, -8
+ 699              		.cfi_offset 14, -4
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s 			page 18
+
+
+ 700 0002 8BB0     		sub	sp, sp, #44
+ 701              	.LCFI15:
+ 702              		.cfi_def_cfa_offset 56
+ 121:modules/motor/GOmotor/go_motor.c ****     char go_task_name[5] = "go";
+ 703              		.loc 1 121 5 view .LVU190
+ 704              		.loc 1 121 10 is_stmt 0 view .LVU191
+ 705 0004 46F66773 		movw	r3, #28519
+ 706 0008 0893     		str	r3, [sp, #32]
+ 707 000a 0023     		movs	r3, #0
+ 708 000c 8DF82430 		strb	r3, [sp, #36]
+ 122:modules/motor/GOmotor/go_motor.c ****     // 遍历所有电机实例,创建任务
+ 123:modules/motor/GOmotor/go_motor.c ****     if (!idx)
+ 709              		.loc 1 123 5 is_stmt 1 view .LVU192
+ 710              		.loc 1 123 9 is_stmt 0 view .LVU193
+ 711 0010 154B     		ldr	r3, .L48
+ 712 0012 1B78     		ldrb	r3, [r3]	@ zero_extendqisi2
+ 713              		.loc 1 123 8 view .LVU194
+ 714 0014 2BB3     		cbz	r3, .L42
+ 715              	.LBB4:
+ 124:modules/motor/GOmotor/go_motor.c ****         return;
+ 125:modules/motor/GOmotor/go_motor.c ****     for (size_t i = 0; i < idx; i++)
+ 716              		.loc 1 125 17 view .LVU195
+ 717 0016 0025     		movs	r5, #0
+ 718 0018 1FE0     		b	.L43
+ 719              	.LVL41:
+ 720              	.L45:
+ 721              	.LBB5:
+ 126:modules/motor/GOmotor/go_motor.c ****     {
+ 127:modules/motor/GOmotor/go_motor.c ****         char go_id_buff[2] = {0};
+ 722              		.loc 1 127 9 is_stmt 1 view .LVU196
+ 723              		.loc 1 127 14 is_stmt 0 view .LVU197
+ 724 001a 0023     		movs	r3, #0
+ 725 001c ADF80030 		strh	r3, [sp]	@ movhi
+ 128:modules/motor/GOmotor/go_motor.c ****         __itoa(i, go_id_buff, 10);
+ 726              		.loc 1 128 9 is_stmt 1 view .LVU198
+ 727 0020 0A22     		movs	r2, #10
+ 728 0022 6946     		mov	r1, sp
+ 729 0024 2846     		mov	r0, r5
+ 730 0026 FFF7FEFF 		bl	__itoa
+ 731              	.LVL42:
+ 129:modules/motor/GOmotor/go_motor.c ****         strcat(go_task_name, go_id_buff);
+ 732              		.loc 1 129 9 view .LVU199
+ 733 002a 6946     		mov	r1, sp
+ 734 002c 08A8     		add	r0, sp, #32
+ 735 002e FFF7FEFF 		bl	strcat
+ 736              	.LVL43:
+ 130:modules/motor/GOmotor/go_motor.c ****         osThreadDef(go_task_name, GOMotorTask, osPriorityNormal, 0, 128);
+ 737              		.loc 1 130 9 view .LVU200
+ 738 0032 0DF1040C 		add	ip, sp, #4
+ 739 0036 0D4C     		ldr	r4, .L48+4
+ 740 0038 0FCC     		ldmia	r4!, {r0, r1, r2, r3}
+ 741 003a ACE80F00 		stmia	ip!, {r0, r1, r2, r3}
+ 742 003e 94E80700 		ldm	r4, {r0, r1, r2}
+ 743 0042 8CE80700 		stm	ip, {r0, r1, r2}
+ 131:modules/motor/GOmotor/go_motor.c ****         go_task_handle[i] = osThreadCreate(osThread(go_task_name), go_motor_instance[i]);
+ 744              		.loc 1 131 9 view .LVU201
+ 745              		.loc 1 131 29 is_stmt 0 view .LVU202
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s 			page 19
+
+
+ 746 0046 0A4B     		ldr	r3, .L48+8
+ 747 0048 53F82510 		ldr	r1, [r3, r5, lsl #2]
+ 748 004c 01A8     		add	r0, sp, #4
+ 749 004e FFF7FEFF 		bl	osThreadCreate
+ 750              	.LVL44:
+ 751              		.loc 1 131 27 discriminator 1 view .LVU203
+ 752 0052 084B     		ldr	r3, .L48+12
+ 753 0054 43F82500 		str	r0, [r3, r5, lsl #2]
+ 754              	.LBE5:
+ 125:modules/motor/GOmotor/go_motor.c ****     {
+ 755              		.loc 1 125 34 is_stmt 1 discriminator 3 view .LVU204
+ 756 0058 0135     		adds	r5, r5, #1
+ 757              	.LVL45:
+ 758              	.L43:
+ 125:modules/motor/GOmotor/go_motor.c ****     {
+ 759              		.loc 1 125 26 discriminator 1 view .LVU205
+ 760 005a 034B     		ldr	r3, .L48
+ 761 005c 1B78     		ldrb	r3, [r3]	@ zero_extendqisi2
+ 762 005e AB42     		cmp	r3, r5
+ 763 0060 DBD8     		bhi	.L45
+ 764              	.LVL46:
+ 765              	.L42:
+ 125:modules/motor/GOmotor/go_motor.c ****     {
+ 766              		.loc 1 125 26 is_stmt 0 discriminator 1 view .LVU206
+ 767              	.LBE4:
+ 132:modules/motor/GOmotor/go_motor.c ****     }
+ 133:modules/motor/GOmotor/go_motor.c **** }...
+ 768              		.loc 1 133 1 view .LVU207
+ 769 0062 0BB0     		add	sp, sp, #44
+ 770              	.LCFI16:
+ 771              		.cfi_def_cfa_offset 12
+ 772              		@ sp needed
+ 773 0064 30BD     		pop	{r4, r5, pc}
+ 774              	.L49:
+ 775 0066 00BF     		.align	2
+ 776              	.L48:
+ 777 0068 00000000 		.word	idx
+ 778 006c 00000000 		.word	.LANCHOR0
+ 779 0070 00000000 		.word	go_motor_instance
+ 780 0074 00000000 		.word	go_task_handle
+ 781              		.cfi_endproc
+ 782              	.LFE411:
+ 784              		.section	.rodata.str1.4,"aMS",%progbits,1
+ 785              		.align	2
+ 786              	.LC0:
+ 787 0000 676F5F74 		.ascii	"go_task_name\000"
+ 787      61736B5F 
+ 787      6E616D65 
+ 787      00
+ 788              		.section	.bss.go_task_handle,"aw",%nobits
+ 789              		.align	2
+ 792              	go_task_handle:
+ 793 0000 00000000 		.space	16
+ 793      00000000 
+ 793      00000000 
+ 793      00000000 
+ 794              		.section	.bss.go_motor_instance,"aw",%nobits
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s 			page 20
+
+
+ 795              		.align	2
+ 798              	go_motor_instance:
+ 799 0000 00000000 		.space	16
+ 799      00000000 
+ 799      00000000 
+ 799      00000000 
+ 800              		.section	.bss.idx,"aw",%nobits
+ 803              	idx:
+ 804 0000 00       		.space	1
+ 805              		.global	crc_ccitt_table
+ 806              		.section	.rodata.crc_ccitt_table,"a"
+ 807              		.align	2
+ 810              	crc_ccitt_table:
+ 811 0000 0000     		.short	0
+ 812 0002 8911     		.short	4489
+ 813 0004 1223     		.short	8978
+ 814 0006 9B32     		.short	12955
+ 815 0008 2446     		.short	17956
+ 816 000a AD57     		.short	22445
+ 817 000c 3665     		.short	25910
+ 818 000e BF74     		.short	29887
+ 819 0010 488C     		.short	-29624
+ 820 0012 C19D     		.short	-25151
+ 821 0014 5AAF     		.short	-20646
+ 822 0016 D3BE     		.short	-16685
+ 823 0018 6CCA     		.short	-13716
+ 824 001a E5DB     		.short	-9243
+ 825 001c 7EE9     		.short	-5762
+ 826 001e F7F8     		.short	-1801
+ 827 0020 8110     		.short	4225
+ 828 0022 0801     		.short	264
+ 829 0024 9333     		.short	13203
+ 830 0026 1A22     		.short	8730
+ 831 0028 A556     		.short	22181
+ 832 002a 2C47     		.short	18220
+ 833 002c B775     		.short	30135
+ 834 002e 3E64     		.short	25662
+ 835 0030 C99C     		.short	-25399
+ 836 0032 408D     		.short	-29376
+ 837 0034 DBBF     		.short	-16421
+ 838 0036 52AE     		.short	-20910
+ 839 0038 EDDA     		.short	-9491
+ 840 003a 64CB     		.short	-13468
+ 841 003c FFF9     		.short	-1537
+ 842 003e 76E8     		.short	-6026
+ 843 0040 0221     		.short	8450
+ 844 0042 8B30     		.short	12427
+ 845 0044 1002     		.short	528
+ 846 0046 9913     		.short	5017
+ 847 0048 2667     		.short	26406
+ 848 004a AF76     		.short	30383
+ 849 004c 3444     		.short	17460
+ 850 004e BD55     		.short	21949
+ 851 0050 4AAD     		.short	-21174
+ 852 0052 C3BC     		.short	-17213
+ 853 0054 588E     		.short	-29096
+ 854 0056 D19F     		.short	-24623
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s 			page 21
+
+
+ 855 0058 6EEB     		.short	-5266
+ 856 005a E7FA     		.short	-1305
+ 857 005c 7CC8     		.short	-14212
+ 858 005e F5D9     		.short	-9739
+ 859 0060 8331     		.short	12675
+ 860 0062 0A20     		.short	8202
+ 861 0064 9112     		.short	4753
+ 862 0066 1803     		.short	792
+ 863 0068 A777     		.short	30631
+ 864 006a 2E66     		.short	26158
+ 865 006c B554     		.short	21685
+ 866 006e 3C45     		.short	17724
+ 867 0070 CBBD     		.short	-16949
+ 868 0072 42AC     		.short	-21438
+ 869 0074 D99E     		.short	-24871
+ 870 0076 508F     		.short	-28848
+ 871 0078 EFFB     		.short	-1041
+ 872 007a 66EA     		.short	-5530
+ 873 007c FDD8     		.short	-9987
+ 874 007e 74C9     		.short	-13964
+ 875 0080 0442     		.short	16900
+ 876 0082 8D53     		.short	21389
+ 877 0084 1661     		.short	24854
+ 878 0086 9F70     		.short	28831
+ 879 0088 2004     		.short	1056
+ 880 008a A915     		.short	5545
+ 881 008c 3227     		.short	10034
+ 882 008e BB36     		.short	14011
+ 883 0090 4CCE     		.short	-12724
+ 884 0092 C5DF     		.short	-8251
+ 885 0094 5EED     		.short	-4770
+ 886 0096 D7FC     		.short	-809
+ 887 0098 6888     		.short	-30616
+ 888 009a E199     		.short	-26143
+ 889 009c 7AAB     		.short	-21638
+ 890 009e F3BA     		.short	-17677
+ 891 00a0 8552     		.short	21125
+ 892 00a2 0C43     		.short	17164
+ 893 00a4 9771     		.short	29079
+ 894 00a6 1E60     		.short	24606
+ 895 00a8 A114     		.short	5281
+ 896 00aa 2805     		.short	1320
+ 897 00ac B337     		.short	14259
+ 898 00ae 3A26     		.short	9786
+ 899 00b0 CDDE     		.short	-8499
+ 900 00b2 44CF     		.short	-12476
+ 901 00b4 DFFD     		.short	-545
+ 902 00b6 56EC     		.short	-5034
+ 903 00b8 E998     		.short	-26391
+ 904 00ba 6089     		.short	-30368
+ 905 00bc FBBB     		.short	-17413
+ 906 00be 72AA     		.short	-21902
+ 907 00c0 0663     		.short	25350
+ 908 00c2 8F72     		.short	29327
+ 909 00c4 1440     		.short	16404
+ 910 00c6 9D51     		.short	20893
+ 911 00c8 2225     		.short	9506
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s 			page 22
+
+
+ 912 00ca AB34     		.short	13483
+ 913 00cc 3006     		.short	1584
+ 914 00ce B917     		.short	6073
+ 915 00d0 4EEF     		.short	-4274
+ 916 00d2 C7FE     		.short	-313
+ 917 00d4 5CCC     		.short	-13220
+ 918 00d6 D5DD     		.short	-8747
+ 919 00d8 6AA9     		.short	-22166
+ 920 00da E3B8     		.short	-18205
+ 921 00dc 788A     		.short	-30088
+ 922 00de F19B     		.short	-25615
+ 923 00e0 8773     		.short	29575
+ 924 00e2 0E62     		.short	25102
+ 925 00e4 9550     		.short	20629
+ 926 00e6 1C41     		.short	16668
+ 927 00e8 A335     		.short	13731
+ 928 00ea 2A24     		.short	9258
+ 929 00ec B116     		.short	5809
+ 930 00ee 3807     		.short	1848
+ 931 00f0 CFFF     		.short	-49
+ 932 00f2 46EE     		.short	-4538
+ 933 00f4 DDDC     		.short	-8995
+ 934 00f6 54CD     		.short	-12972
+ 935 00f8 EBB9     		.short	-17941
+ 936 00fa 62A8     		.short	-22430
+ 937 00fc F99A     		.short	-25863
+ 938 00fe 708B     		.short	-29840
+ 939 0100 0884     		.short	-31736
+ 940 0102 8195     		.short	-27263
+ 941 0104 1AA7     		.short	-22758
+ 942 0106 93B6     		.short	-18797
+ 943 0108 2CC2     		.short	-15828
+ 944 010a A5D3     		.short	-11355
+ 945 010c 3EE1     		.short	-7874
+ 946 010e B7F0     		.short	-3913
+ 947 0110 4008     		.short	2112
+ 948 0112 C919     		.short	6601
+ 949 0114 522B     		.short	11090
+ 950 0116 DB3A     		.short	15067
+ 951 0118 644E     		.short	20068
+ 952 011a ED5F     		.short	24557
+ 953 011c 766D     		.short	28022
+ 954 011e FF7C     		.short	31999
+ 955 0120 8994     		.short	-27511
+ 956 0122 0085     		.short	-31488
+ 957 0124 9BB7     		.short	-18533
+ 958 0126 12A6     		.short	-23022
+ 959 0128 ADD2     		.short	-11603
+ 960 012a 24C3     		.short	-15580
+ 961 012c BFF1     		.short	-3649
+ 962 012e 36E0     		.short	-8138
+ 963 0130 C118     		.short	6337
+ 964 0132 4809     		.short	2376
+ 965 0134 D33B     		.short	15315
+ 966 0136 5A2A     		.short	10842
+ 967 0138 E55E     		.short	24293
+ 968 013a 6C4F     		.short	20332
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s 			page 23
+
+
+ 969 013c F77D     		.short	32247
+ 970 013e 7E6C     		.short	27774
+ 971 0140 0AA5     		.short	-23286
+ 972 0142 83B4     		.short	-19325
+ 973 0144 1886     		.short	-31208
+ 974 0146 9197     		.short	-26735
+ 975 0148 2EE3     		.short	-7378
+ 976 014a A7F2     		.short	-3417
+ 977 014c 3CC0     		.short	-16324
+ 978 014e B5D1     		.short	-11851
+ 979 0150 4229     		.short	10562
+ 980 0152 CB38     		.short	14539
+ 981 0154 500A     		.short	2640
+ 982 0156 D91B     		.short	7129
+ 983 0158 666F     		.short	28518
+ 984 015a EF7E     		.short	32495
+ 985 015c 744C     		.short	19572
+ 986 015e FD5D     		.short	24061
+ 987 0160 8BB5     		.short	-19061
+ 988 0162 02A4     		.short	-23550
+ 989 0164 9996     		.short	-26983
+ 990 0166 1087     		.short	-30960
+ 991 0168 AFF3     		.short	-3153
+ 992 016a 26E2     		.short	-7642
+ 993 016c BDD0     		.short	-12099
+ 994 016e 34C1     		.short	-16076
+ 995 0170 C339     		.short	14787
+ 996 0172 4A28     		.short	10314
+ 997 0174 D11A     		.short	6865
+ 998 0176 580B     		.short	2904
+ 999 0178 E77F     		.short	32743
+ 1000 017a 6E6E     		.short	28270
+ 1001 017c F55C     		.short	23797
+ 1002 017e 7C4D     		.short	19836
+ 1003 0180 0CC6     		.short	-14836
+ 1004 0182 85D7     		.short	-10363
+ 1005 0184 1EE5     		.short	-6882
+ 1006 0186 97F4     		.short	-2921
+ 1007 0188 2880     		.short	-32728
+ 1008 018a A191     		.short	-28255
+ 1009 018c 3AA3     		.short	-23750
+ 1010 018e B3B2     		.short	-19789
+ 1011 0190 444A     		.short	19012
+ 1012 0192 CD5B     		.short	23501
+ 1013 0194 5669     		.short	26966
+ 1014 0196 DF78     		.short	30943
+ 1015 0198 600C     		.short	3168
+ 1016 019a E91D     		.short	7657
+ 1017 019c 722F     		.short	12146
+ 1018 019e FB3E     		.short	16123
+ 1019 01a0 8DD6     		.short	-10611
+ 1020 01a2 04C7     		.short	-14588
+ 1021 01a4 9FF5     		.short	-2657
+ 1022 01a6 16E4     		.short	-7146
+ 1023 01a8 A990     		.short	-28503
+ 1024 01aa 2081     		.short	-32480
+ 1025 01ac BBB3     		.short	-19525
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s 			page 24
+
+
+ 1026 01ae 32A2     		.short	-24014
+ 1027 01b0 C55A     		.short	23237
+ 1028 01b2 4C4B     		.short	19276
+ 1029 01b4 D779     		.short	31191
+ 1030 01b6 5E68     		.short	26718
+ 1031 01b8 E11C     		.short	7393
+ 1032 01ba 680D     		.short	3432
+ 1033 01bc F33F     		.short	16371
+ 1034 01be 7A2E     		.short	11898
+ 1035 01c0 0EE7     		.short	-6386
+ 1036 01c2 87F6     		.short	-2425
+ 1037 01c4 1CC4     		.short	-15332
+ 1038 01c6 95D5     		.short	-10859
+ 1039 01c8 2AA1     		.short	-24278
+ 1040 01ca A3B0     		.short	-20317
+ 1041 01cc 3882     		.short	-32200
+ 1042 01ce B193     		.short	-27727
+ 1043 01d0 466B     		.short	27462
+ 1044 01d2 CF7A     		.short	31439
+ 1045 01d4 5448     		.short	18516
+ 1046 01d6 DD59     		.short	23005
+ 1047 01d8 622D     		.short	11618
+ 1048 01da EB3C     		.short	15595
+ 1049 01dc 700E     		.short	3696
+ 1050 01de F91F     		.short	8185
+ 1051 01e0 8FF7     		.short	-2161
+ 1052 01e2 06E6     		.short	-6650
+ 1053 01e4 9DD4     		.short	-11107
+ 1054 01e6 14C5     		.short	-15084
+ 1055 01e8 ABB1     		.short	-20053
+ 1056 01ea 22A0     		.short	-24542
+ 1057 01ec B992     		.short	-27975
+ 1058 01ee 3083     		.short	-31952
+ 1059 01f0 C77B     		.short	31687
+ 1060 01f2 4E6A     		.short	27214
+ 1061 01f4 D558     		.short	22741
+ 1062 01f6 5C49     		.short	18780
+ 1063 01f8 E33D     		.short	15843
+ 1064 01fa 6A2C     		.short	11370
+ 1065 01fc F11E     		.short	7921
+ 1066 01fe 780F     		.short	3960
+ 1067              		.section	.rodata
+ 1068              		.align	2
+ 1069              		.set	.LANCHOR0,. + 0
+ 1070              	.LC2:
+ 1071 0000 00000000 		.word	.LC0
+ 1072 0004 00000000 		.word	GOMotorTask
+ 1073 0008 0000     		.short	0
+ 1074 000a 0000     		.space	2
+ 1075 000c 00000000 		.word	0
+ 1076 0010 80000000 		.word	128
+ 1077 0014 00000000 		.word	0
+ 1078 0018 00000000 		.word	0
+ 1079              		.text
+ 1080              	.Letext0:
+ 1081              		.file 3 "C:/msys64/mingw64/arm-none-eabi/include/machine/_default_types.h"
+ 1082              		.file 4 "C:/msys64/mingw64/arm-none-eabi/include/sys/_stdint.h"
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s 			page 25
+
+
+ 1083              		.file 5 "Drivers/CMSIS/Device/ST/STM32H7xx/Include/stm32h723xx.h"
+ 1084              		.file 6 "C:/msys64/mingw64/lib/gcc/arm-none-eabi/13.3.0/include/stddef.h"
+ 1085              		.file 7 "Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_def.h"
+ 1086              		.file 8 "Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_dma.h"
+ 1087              		.file 9 "Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_uart.h"
+ 1088              		.file 10 "bsp/usart/bsp_usart.h"
+ 1089              		.file 11 "modules/motor/motor_def.h"
+ 1090              		.file 12 "modules/daemon/daemon.h"
+ 1091              		.file 13 "modules/motor/GOmotor/go_motor.h"
+ 1092              		.file 14 "Middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM4F/portmacro.h"
+ 1093              		.file 15 "Middlewares/Third_Party/FreeRTOS/Source/include/FreeRTOS.h"
+ 1094              		.file 16 "Middlewares/Third_Party/FreeRTOS/Source/include/task.h"
+ 1095              		.file 17 "Middlewares/Third_Party/FreeRTOS/Source/CMSIS_RTOS/cmsis_os.h"
+ 1096              		.file 18 "C:/msys64/mingw64/arm-none-eabi/include/string.h"
+ 1097              		.file 19 "C:/msys64/mingw64/arm-none-eabi/include/stdlib.h"
+ 1098              		.file 20 "bsp/dwt/bsp_dwt.h"
+ 1099              		.file 21 "<built-in>"
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s 			page 26
+
+
+DEFINED SYMBOLS
+                            *ABS*:00000000 go_motor.c
+C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s:20     .text.crc_ccitt_byte:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s:25     .text.crc_ccitt_byte:00000000 crc_ccitt_byte
+C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s:51     .text.crc_ccitt_byte:00000010 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s:810    .rodata.crc_ccitt_table:00000000 crc_ccitt_table
+C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s:56     .text.GOMotorLostCallback:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s:61     .text.GOMotorLostCallback:00000000 GOMotorLostCallback
+C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s:75     .text.crc_ccitt:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s:81     .text.crc_ccitt:00000000 crc_ccitt
+C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s:131    .text.DecodeGOIMotor:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s:136    .text.DecodeGOIMotor:00000000 DecodeGOIMotor
+C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s:298    .text.DecodeGOIMotor:0000009c $d
+C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s:798    .bss.go_motor_instance:00000000 go_motor_instance
+C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s:303    .text.GOMotorPacker:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s:308    .text.GOMotorPacker:00000000 GOMotorPacker
+C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s:407    .text.GOMotorPacker:0000008c $d
+C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s:412    .text.GOMotorSend:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s:417    .text.GOMotorSend:00000000 GOMotorSend
+C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s:464    .text.GOMotorEnable:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s:469    .text.GOMotorEnable:00000000 GOMotorEnable
+C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s:501    .text.GOMotorTask:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s:507    .text.GOMotorTask:00000000 GOMotorTask
+C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s:545    .text.GOMotorTask:0000001c $d
+C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s:550    .text.GOmotorInit:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s:556    .text.GOmotorInit:00000000 GOmotorInit
+C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s:674    .text.GOmotorInit:00000084 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s:803    .bss.idx:00000000 idx
+C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s:682    .text.GOMotorControlInit:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s:688    .text.GOMotorControlInit:00000000 GOMotorControlInit
+C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s:777    .text.GOMotorControlInit:00000068 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s:792    .bss.go_task_handle:00000000 go_task_handle
+C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s:785    .rodata.str1.4:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s:789    .bss.go_task_handle:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s:795    .bss.go_motor_instance:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s:804    .bss.idx:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s:807    .rodata.crc_ccitt_table:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccT9MO0g.s:1068   .rodata:00000000 $d
+
+UNDEFINED SYMBOLS
+DaemonReload
+DWT_GetDeltaT
+USARTSend
+osDelay
+malloc
+memset
+USARTRegister
+DaemonRegister
+__itoa
+strcat
+osThreadCreate

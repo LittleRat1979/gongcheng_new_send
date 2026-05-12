@@ -1,0 +1,3001 @@
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 1
+
+
+   1              		.cpu cortex-m7
+   2              		.arch armv7e-m
+   3              		.fpu fpv5-d16
+   4              		.eabi_attribute 28, 1
+   5              		.eabi_attribute 20, 1
+   6              		.eabi_attribute 21, 1
+   7              		.eabi_attribute 23, 3
+   8              		.eabi_attribute 24, 1
+   9              		.eabi_attribute 25, 1
+  10              		.eabi_attribute 26, 1
+  11              		.eabi_attribute 30, 1
+  12              		.eabi_attribute 34, 1
+  13              		.eabi_attribute 18, 4
+  14              		.file	"gimbal.c"
+  15              		.text
+  16              	.Ltext0:
+  17              		.cfi_sections	.debug_frame
+  18              		.file 1 "application/gimbal/gimbal.c"
+  19              		.section	.text.float_to_uint,"ax",%progbits
+  20              		.align	1
+  21              		.syntax unified
+  22              		.thumb
+  23              		.thumb_func
+  25              	float_to_uint:
+  26              	.LVL0:
+  27              	.LFB406:
+   1:application/gimbal/gimbal.c **** #include "gimbal.h"
+   2:application/gimbal/gimbal.c **** #include "robot_def.h"
+   3:application/gimbal/gimbal.c **** #include "dji_motor.h"
+   4:application/gimbal/gimbal.c **** #include "ins_task.h"
+   5:application/gimbal/gimbal.c **** #include "message_center.h"
+   6:application/gimbal/gimbal.c **** #include "general_def.h"
+   7:application/gimbal/gimbal.c **** #include "hc05.h"
+   8:application/gimbal/gimbal.c **** #include "dmmotor.h"
+   9:application/gimbal/gimbal.c **** #include "crc_ref.h"
+  10:application/gimbal/gimbal.c **** #include "referee_UI.h"
+  11:application/gimbal/gimbal.c **** 
+  12:application/gimbal/gimbal.c **** #define custom_robot_HEAD 0XA5
+  13:application/gimbal/gimbal.c **** #define custom_robot_DATA_LENGTH 30
+  14:application/gimbal/gimbal.c **** 
+  15:application/gimbal/gimbal.c **** static uint32_t hc05_last_time = 0;
+  16:application/gimbal/gimbal.c **** static uint32_t hc05_interval = 0;   // 两次发送间隔(ms)
+  17:application/gimbal/gimbal.c **** 
+  18:application/gimbal/gimbal.c **** static attitude_t *gimba_IMU_data; // 云台IMU数据
+  19:application/gimbal/gimbal.c **** static DJIMotorInstance *pitch_motor;
+  20:application/gimbal/gimbal.c **** static DJIMotorInstance *yaw_motor;
+  21:application/gimbal/gimbal.c **** static HC05 *hc05_msg;
+  22:application/gimbal/gimbal.c **** static HC05 *hc05_msg_7;
+  23:application/gimbal/gimbal.c **** // static Subscriber_t *chassis_feed_sub; // 底盘反馈信息订阅者
+  24:application/gimbal/gimbal.c **** static Publisher_t *gimbal_pub;                   // 云台应用消息发布者(云台反馈给cmd
+  25:application/gimbal/gimbal.c **** static Subscriber_t *gimbal_sub;                  // cmd控制消息订阅者
+  26:application/gimbal/gimbal.c **** static Gimbal_Upload_Data_s gimbal_feedback_data; // 回传给cmd的云台状态信息
+  27:application/gimbal/gimbal.c **** static Gimbal_Ctrl_Cmd_s gimbal_cmd_recv;         // 来自cmd的控制信息
+  28:application/gimbal/gimbal.c **** // static Chassis_Upload_Data_s chassis_fetch_data; // 从底盘应用接收的反馈信息信息,�
+  29:application/gimbal/gimbal.c **** static float speed_forward;
+  30:application/gimbal/gimbal.c **** static float rotate_compensator;
+  31:application/gimbal/gimbal.c **** static DMMotorInstance *steering_motor_1,*steering_motor_2,*steering_motor_4,*steering_motor_5;
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 2
+
+
+  32:application/gimbal/gimbal.c **** 
+  33:application/gimbal/gimbal.c **** static int16_t temp1, temp2,temp3,temp4,temp5,temp6,temp7;
+  34:application/gimbal/gimbal.c **** uint16_t motor_rawtemp[7];
+  35:application/gimbal/gimbal.c **** uint8_t temp[30];  // 确保已定义此数组
+  36:application/gimbal/gimbal.c **** static uint8_t count = 0;
+  37:application/gimbal/gimbal.c **** static float motor_test_180[7]; 
+  38:application/gimbal/gimbal.c **** GravityCompensationData gravity_comp_data;
+  39:application/gimbal/gimbal.c **** float angle_t[6];
+  40:application/gimbal/gimbal.c **** static float kg_f[6] = {10000,0,0,0,-0.25,0};
+  41:application/gimbal/gimbal.c **** static float theta_offset_t[6];
+  42:application/gimbal/gimbal.c **** static float offset_angle;
+  43:application/gimbal/gimbal.c **** static float angle_test;
+  44:application/gimbal/gimbal.c **** //4670 
+  45:application/gimbal/gimbal.c **** static float gravity_vector[3] = {0, 0, -9.81};  // 重力加速度9.81 m/s
+  46:application/gimbal/gimbal.c ****  DH_Parameters    dh1 = {0, 0.05, 0 , PI/2};  // 第一个关节
+  47:application/gimbal/gimbal.c ****   DH_Parameters   dh2 = {0, -0.02,0.16, 0};        
+  48:application/gimbal/gimbal.c ****   DH_Parameters   dh3 = {-PI/2, 0, 0, -PI/2};       
+  49:application/gimbal/gimbal.c **** DH_Parameters  dh4 = {0, 0, 0, PI/2};       
+  50:application/gimbal/gimbal.c **** 
+  51:application/gimbal/gimbal.c **** // 关节角度（由编码器提供）
+  52:application/gimbal/gimbal.c **** // 连杆偏移量
+  53:application/gimbal/gimbal.c **** // 连杆长度
+  54:application/gimbal/gimbal.c **** // 连杆扭转角度
+  55:application/gimbal/gimbal.c **** 
+  56:application/gimbal/gimbal.c **** 
+  57:application/gimbal/gimbal.c **** // 机械臂连杆的质量和重心位置
+  58:application/gimbal/gimbal.c **** // 第二个关节
+  59:application/gimbal/gimbal.c **** // 第三个关节
+  60:application/gimbal/gimbal.c **** Link link1 = {1.0, 0.16, 0.12};  // 第一个连杆，质量1kg，长度1m，重心到关节的距�
+  61:application/gimbal/gimbal.c **** Link link2 = {0.8, 0.08, 0.05};  // 第二个连杆，质量1kg，长度1m，重心到关节的距�
+  62:application/gimbal/gimbal.c **** Link link3 = {0.6, 0.08, 0.05};  // 第三个连杆，质量1kg，长度1m，重心到关节的距�
+  63:application/gimbal/gimbal.c **** Link link4 = {0.6, 0.07, 0.04};  // 第三个连杆，质量1kg，长度1m，重心到关节的距�
+  64:application/gimbal/gimbal.c **** float T1[4][4], T2[4][4], T3[4][4],T4[4][4];
+  65:application/gimbal/gimbal.c ****     // 计算旋转矩阵和位移矩阵
+  66:application/gimbal/gimbal.c **** float moment1, moment2, moment3,moment4;
+  67:application/gimbal/gimbal.c **** void DH_Transform(DH_Parameters dh, double T[4][4]) {
+  68:application/gimbal/gimbal.c **** double cos_theta = cos(dh.theta);
+  69:application/gimbal/gimbal.c **** double sin_theta = sin(dh.theta);
+  70:application/gimbal/gimbal.c **** double cos_alpha = cos(dh.alpha);
+  71:application/gimbal/gimbal.c **** double sin_alpha = sin(dh.alpha);
+  72:application/gimbal/gimbal.c **** // DH变换矩阵计算
+  73:application/gimbal/gimbal.c ****     T[0][0] = cos_theta;
+  74:application/gimbal/gimbal.c ****     T[0][1] = -sin_theta * cos_alpha;
+  75:application/gimbal/gimbal.c ****     T[0][2] = sin_theta * sin_alpha;
+  76:application/gimbal/gimbal.c ****     T[0][3] = dh.a * cos_theta;
+  77:application/gimbal/gimbal.c ****     T[1][0] = sin_theta;
+  78:application/gimbal/gimbal.c ****     T[1][1] = cos_theta * cos_alpha;
+  79:application/gimbal/gimbal.c ****     T[1][2] = -cos_theta * sin_alpha;
+  80:application/gimbal/gimbal.c ****     T[1][3] = dh.a * sin_theta;
+  81:application/gimbal/gimbal.c ****     T[2][0] = 0;
+  82:application/gimbal/gimbal.c ****     T[2][1] = sin_alpha;
+  83:application/gimbal/gimbal.c ****     T[2][2] = cos_alpha;
+  84:application/gimbal/gimbal.c ****     T[2][3] = dh.d;
+  85:application/gimbal/gimbal.c ****     T[3][0] = 0;
+  86:application/gimbal/gimbal.c ****     T[3][1] = 0;
+  87:application/gimbal/gimbal.c ****     T[3][2] = 0;
+  88:application/gimbal/gimbal.c ****     T[3][3] = 1;
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 3
+
+
+  89:application/gimbal/gimbal.c **** }
+  90:application/gimbal/gimbal.c **** 
+  91:application/gimbal/gimbal.c **** // 计算每个关节的重力矩（考虑后续连杆的影响）
+  92:application/gimbal/gimbal.c **** void calculate_gravity_moment(Link link, double T[4][4], double gravity_vector[3],float *moment)
+  93:application/gimbal/gimbal.c **** {// 重力矢量
+  94:application/gimbal/gimbal.c **** double cg[3] = {link.cg, 0, 0}; // 连杆的重心位置，假设沿X轴
+  95:application/gimbal/gimbal.c **** // 计算每个关节的重力矩： 力矩 = r x F
+  96:application/gimbal/gimbal.c **** double r[3] = {T[0][3] + cg[0], T[1][3] + cg[1], T[2][3] + cg[2]}; // 连杆的重
+  97:application/gimbal/gimbal.c ****     *moment = r[0] * gravity_vector[1] - r[1] * gravity_vector[0];  // 使用2D叉积简
+  98:application/gimbal/gimbal.c **** // 累加总力矩
+  99:application/gimbal/gimbal.c ****     //*total_moment += *moment;
+ 100:application/gimbal/gimbal.c **** }
+ 101:application/gimbal/gimbal.c **** // 
+ 102:application/gimbal/gimbal.c **** 
+ 103:application/gimbal/gimbal.c **** 
+ 104:application/gimbal/gimbal.c **** float angle_offset_change( float ecd ,float ecd_zero, float ecd_max) 
+ 105:application/gimbal/gimbal.c **** {
+ 106:application/gimbal/gimbal.c ****     float diff = ecd - ecd_zero;
+ 107:application/gimbal/gimbal.c ****     if (diff > ecd_max / 2) diff -= ecd_max;
+ 108:application/gimbal/gimbal.c ****     else if (diff < -ecd_max / 2) diff += ecd_max;
+ 109:application/gimbal/gimbal.c **** 
+ 110:application/gimbal/gimbal.c ****     float angle = (float)diff * 2 * PI / (float)ecd_max;
+ 111:application/gimbal/gimbal.c ****     return angle;
+ 112:application/gimbal/gimbal.c **** }
+ 113:application/gimbal/gimbal.c **** 
+ 114:application/gimbal/gimbal.c **** float ecd_remap_to_center(float ecd, float center_ecd, float ecd_max) 
+ 115:application/gimbal/gimbal.c **** {
+ 116:application/gimbal/gimbal.c ****     // 1. 计算输入值相对于中心点的差值（环形）
+ 117:application/gimbal/gimbal.c ****     float diff = ecd - center_ecd;
+ 118:application/gimbal/gimbal.c ****     
+ 119:application/gimbal/gimbal.c ****     // 2. 处理环形溢出，将差值限制在[-ecd_max/2, ecd_max/2]
+ 120:application/gimbal/gimbal.c ****     if (diff > ecd_max / 2) {
+ 121:application/gimbal/gimbal.c ****         diff -= ecd_max;
+ 122:application/gimbal/gimbal.c ****     } else if (diff < -ecd_max / 2) {
+ 123:application/gimbal/gimbal.c ****         diff += ecd_max;
+ 124:application/gimbal/gimbal.c ****     }
+ 125:application/gimbal/gimbal.c ****     
+ 126:application/gimbal/gimbal.c ****     // 3. 将差值映射到0-8192范围（中心点4096对应差值0）
+ 127:application/gimbal/gimbal.c ****     float output = diff + ecd_max / 2;
+ 128:application/gimbal/gimbal.c ****     
+ 129:application/gimbal/gimbal.c ****     // 4. 确保输出值在0-8192范围内（处理边界误差）
+ 130:application/gimbal/gimbal.c ****     if (output < 0) output = 0;
+ 131:application/gimbal/gimbal.c ****     if (output > ecd_max) output = ecd_max;
+ 132:application/gimbal/gimbal.c ****     
+ 133:application/gimbal/gimbal.c ****     return output;
+ 134:application/gimbal/gimbal.c **** }
+ 135:application/gimbal/gimbal.c **** static uint16_t float_to_uint(float x, float x_min, float x_max, uint8_t bits)
+ 136:application/gimbal/gimbal.c **** {
+  28              		.loc 1 136 1 view -0
+  29              		.cfi_startproc
+  30              		@ args = 0, pretend = 0, frame = 0
+  31              		@ frame_needed = 0, uses_anonymous_args = 0
+  32              		@ link register save eliminated.
+ 137:application/gimbal/gimbal.c ****     float span = x_max - x_min;
+  33              		.loc 1 137 5 view .LVU1
+  34              		.loc 1 137 11 is_stmt 0 view .LVU2
+  35 0000 31EE601A 		vsub.f32	s2, s2, s1
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 4
+
+
+  36              	.LVL1:
+ 138:application/gimbal/gimbal.c ****     float offset = x_min;
+  37              		.loc 1 138 5 is_stmt 1 view .LVU3
+ 139:application/gimbal/gimbal.c ****     return (uint16_t)((x - offset) * ((float)((1 << bits) - 1)) / span);
+  38              		.loc 1 139 5 view .LVU4
+  39              		.loc 1 139 26 is_stmt 0 view .LVU5
+  40 0004 30EE600A 		vsub.f32	s0, s0, s1
+  41              	.LVL2:
+  42              		.loc 1 139 50 view .LVU6
+  43 0008 0123     		movs	r3, #1
+  44 000a 8340     		lsls	r3, r3, r0
+  45              		.loc 1 139 59 view .LVU7
+  46 000c 013B     		subs	r3, r3, #1
+  47              		.loc 1 139 39 view .LVU8
+  48 000e 07EE903A 		vmov	s15, r3	@ int
+  49 0012 F8EEE77A 		vcvt.f32.s32	s15, s15
+  50              		.loc 1 139 36 view .LVU9
+  51 0016 20EE270A 		vmul.f32	s0, s0, s15
+  52              		.loc 1 139 65 view .LVU10
+  53 001a C0EE017A 		vdiv.f32	s15, s0, s2
+  54              		.loc 1 139 12 view .LVU11
+  55 001e FCEEE77A 		vcvt.u32.f32	s15, s15
+ 140:application/gimbal/gimbal.c **** }
+  56              		.loc 1 140 1 view .LVU12
+  57 0022 17EE903A 		vmov	r3, s15	@ int
+  58 0026 98B2     		uxth	r0, r3
+  59              	.LVL3:
+  60              		.loc 1 140 1 view .LVU13
+  61 0028 7047     		bx	lr
+  62              		.cfi_endproc
+  63              	.LFE406:
+  65              		.section	.text.uint_to_float,"ax",%progbits
+  66              		.align	1
+  67              		.syntax unified
+  68              		.thumb
+  69              		.thumb_func
+  71              	uint_to_float:
+  72              	.LVL4:
+  73              	.LFB407:
+ 141:application/gimbal/gimbal.c **** static float uint_to_float(int x_int, float x_min, float x_max, int bits)
+ 142:application/gimbal/gimbal.c **** {
+  74              		.loc 1 142 1 is_stmt 1 view -0
+  75              		.cfi_startproc
+  76              		@ args = 0, pretend = 0, frame = 0
+  77              		@ frame_needed = 0, uses_anonymous_args = 0
+  78              		@ link register save eliminated.
+  79              		.loc 1 142 1 is_stmt 0 view .LVU15
+  80 0000 07EE900A 		vmov	s15, r0	@ int
+ 143:application/gimbal/gimbal.c ****     float span = x_max - x_min;
+  81              		.loc 1 143 5 is_stmt 1 view .LVU16
+  82              		.loc 1 143 11 is_stmt 0 view .LVU17
+  83 0004 70EEC00A 		vsub.f32	s1, s1, s0
+  84              	.LVL5:
+ 144:application/gimbal/gimbal.c ****     float offset = x_min;
+  85              		.loc 1 144 5 is_stmt 1 view .LVU18
+ 145:application/gimbal/gimbal.c ****     return ((float)x_int) * span / ((float)((1 << bits) - 1)) + offset;
+  86              		.loc 1 145 5 view .LVU19
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 5
+
+
+  87              		.loc 1 145 13 is_stmt 0 view .LVU20
+  88 0008 F8EEE77A 		vcvt.f32.s32	s15, s15
+  89              		.loc 1 145 27 view .LVU21
+  90 000c 27EEA07A 		vmul.f32	s14, s15, s1
+  91              		.loc 1 145 48 view .LVU22
+  92 0010 0123     		movs	r3, #1
+  93 0012 8B40     		lsls	r3, r3, r1
+  94              		.loc 1 145 57 view .LVU23
+  95 0014 013B     		subs	r3, r3, #1
+  96              		.loc 1 145 37 view .LVU24
+  97 0016 07EE903A 		vmov	s15, r3	@ int
+  98 001a F8EEE77A 		vcvt.f32.s32	s15, s15
+  99              		.loc 1 145 34 view .LVU25
+ 100 001e C7EE276A 		vdiv.f32	s13, s14, s15
+ 146:application/gimbal/gimbal.c **** }
+ 101              		.loc 1 146 1 view .LVU26
+ 102 0022 36EE800A 		vadd.f32	s0, s13, s0
+ 103              	.LVL6:
+ 104              		.loc 1 146 1 view .LVU27
+ 105 0026 7047     		bx	lr
+ 106              		.cfi_endproc
+ 107              	.LFE407:
+ 109              		.section	.text.DH_Transform,"ax",%progbits
+ 110              		.align	1
+ 111              		.global	DH_Transform
+ 112              		.syntax unified
+ 113              		.thumb
+ 114              		.thumb_func
+ 116              	DH_Transform:
+ 117              	.LVL7:
+ 118              	.LFB402:
+  67:application/gimbal/gimbal.c **** double cos_theta = cos(dh.theta);
+ 119              		.loc 1 67 53 is_stmt 1 view -0
+ 120              		.cfi_startproc
+ 121              		@ args = 0, pretend = 0, frame = 16
+ 122              		@ frame_needed = 0, uses_anonymous_args = 0
+  67:application/gimbal/gimbal.c **** double cos_theta = cos(dh.theta);
+ 123              		.loc 1 67 53 is_stmt 0 view .LVU29
+ 124 0000 10B5     		push	{r4, lr}
+ 125              	.LCFI0:
+ 126              		.cfi_def_cfa_offset 8
+ 127              		.cfi_offset 4, -8
+ 128              		.cfi_offset 14, -4
+ 129 0002 2DED0A8B 		vpush.64	{d8, d9, d10, d11, d12}
+ 130              	.LCFI1:
+ 131              		.cfi_def_cfa_offset 48
+ 132              		.cfi_offset 80, -48
+ 133              		.cfi_offset 81, -44
+ 134              		.cfi_offset 82, -40
+ 135              		.cfi_offset 83, -36
+ 136              		.cfi_offset 84, -32
+ 137              		.cfi_offset 85, -28
+ 138              		.cfi_offset 86, -24
+ 139              		.cfi_offset 87, -20
+ 140              		.cfi_offset 88, -16
+ 141              		.cfi_offset 89, -12
+ 142 0006 84B0     		sub	sp, sp, #16
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 6
+
+
+ 143              	.LCFI2:
+ 144              		.cfi_def_cfa_offset 64
+ 145 0008 F0EE608A 		vmov.f32	s17, s1
+ 146 000c B0EE418A 		vmov.f32	s16, s2
+ 147 0010 B0EE61AA 		vmov.f32	s20, s3
+ 148 0014 0446     		mov	r4, r0
+ 149 0016 8DED000A 		vstr.32	s0, [sp]
+ 150 001a CDED010A 		vstr.32	s1, [sp, #4]
+ 151 001e 8DED021A 		vstr.32	s2, [sp, #8]
+ 152 0022 CDED031A 		vstr.32	s3, [sp, #12]
+  68:application/gimbal/gimbal.c **** double sin_theta = sin(dh.theta);
+ 153              		.loc 1 68 1 is_stmt 1 view .LVU30
+  68:application/gimbal/gimbal.c **** double sin_theta = sin(dh.theta);
+ 154              		.loc 1 68 20 is_stmt 0 view .LVU31
+ 155 0026 B7EEC0BA 		vcvt.f64.f32	d11, s0
+ 156 002a B0EE4B0B 		vmov.f64	d0, d11
+ 157 002e FFF7FEFF 		bl	cos
+ 158              	.LVL8:
+  68:application/gimbal/gimbal.c **** double sin_theta = sin(dh.theta);
+ 159              		.loc 1 68 20 view .LVU32
+ 160 0032 B0EE409B 		vmov.f64	d9, d0
+ 161              	.LVL9:
+  69:application/gimbal/gimbal.c **** double cos_alpha = cos(dh.alpha);
+ 162              		.loc 1 69 1 is_stmt 1 view .LVU33
+  69:application/gimbal/gimbal.c **** double cos_alpha = cos(dh.alpha);
+ 163              		.loc 1 69 20 is_stmt 0 view .LVU34
+ 164 0036 B0EE4B0B 		vmov.f64	d0, d11
+ 165              	.LVL10:
+  69:application/gimbal/gimbal.c **** double cos_alpha = cos(dh.alpha);
+ 166              		.loc 1 69 20 view .LVU35
+ 167 003a FFF7FEFF 		bl	sin
+ 168              	.LVL11:
+ 169 003e B0EE40CB 		vmov.f64	d12, d0
+ 170              	.LVL12:
+  70:application/gimbal/gimbal.c **** double sin_alpha = sin(dh.alpha);
+ 171              		.loc 1 70 1 is_stmt 1 view .LVU36
+  70:application/gimbal/gimbal.c **** double sin_alpha = sin(dh.alpha);
+ 172              		.loc 1 70 20 is_stmt 0 view .LVU37
+ 173 0042 B7EECAAA 		vcvt.f64.f32	d10, s20
+ 174 0046 B0EE4A0B 		vmov.f64	d0, d10
+ 175              	.LVL13:
+  70:application/gimbal/gimbal.c **** double sin_alpha = sin(dh.alpha);
+ 176              		.loc 1 70 20 view .LVU38
+ 177 004a FFF7FEFF 		bl	cos
+ 178              	.LVL14:
+ 179 004e B0EE40BB 		vmov.f64	d11, d0
+ 180              	.LVL15:
+  71:application/gimbal/gimbal.c **** // DH变换矩阵计算
+ 181              		.loc 1 71 1 is_stmt 1 view .LVU39
+  71:application/gimbal/gimbal.c **** // DH变换矩阵计算
+ 182              		.loc 1 71 20 is_stmt 0 view .LVU40
+ 183 0052 B0EE4A0B 		vmov.f64	d0, d10
+ 184              	.LVL16:
+  71:application/gimbal/gimbal.c **** // DH变换矩阵计算
+ 185              		.loc 1 71 20 view .LVU41
+ 186 0056 FFF7FEFF 		bl	sin
+ 187              	.LVL17:
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 7
+
+
+  73:application/gimbal/gimbal.c ****     T[0][1] = -sin_theta * cos_alpha;
+ 188              		.loc 1 73 5 is_stmt 1 view .LVU42
+  73:application/gimbal/gimbal.c ****     T[0][1] = -sin_theta * cos_alpha;
+ 189              		.loc 1 73 13 is_stmt 0 view .LVU43
+ 190 005a 84ED009B 		vstr.64	d9, [r4]
+  74:application/gimbal/gimbal.c ****     T[0][2] = sin_theta * sin_alpha;
+ 191              		.loc 1 74 5 is_stmt 1 view .LVU44
+  74:application/gimbal/gimbal.c ****     T[0][2] = sin_theta * sin_alpha;
+ 192              		.loc 1 74 26 is_stmt 0 view .LVU45
+ 193 005e 2CEE4B7B 		vnmul.f64	d7, d12, d11
+  74:application/gimbal/gimbal.c ****     T[0][2] = sin_theta * sin_alpha;
+ 194              		.loc 1 74 13 view .LVU46
+ 195 0062 84ED027B 		vstr.64	d7, [r4, #8]
+  75:application/gimbal/gimbal.c ****     T[0][3] = dh.a * cos_theta;
+ 196              		.loc 1 75 5 is_stmt 1 view .LVU47
+  75:application/gimbal/gimbal.c ****     T[0][3] = dh.a * cos_theta;
+ 197              		.loc 1 75 25 is_stmt 0 view .LVU48
+ 198 0066 2CEE007B 		vmul.f64	d7, d12, d0
+  75:application/gimbal/gimbal.c ****     T[0][3] = dh.a * cos_theta;
+ 199              		.loc 1 75 13 view .LVU49
+ 200 006a 84ED047B 		vstr.64	d7, [r4, #16]
+  76:application/gimbal/gimbal.c ****     T[1][0] = sin_theta;
+ 201              		.loc 1 76 5 is_stmt 1 view .LVU50
+  76:application/gimbal/gimbal.c ****     T[1][0] = sin_theta;
+ 202              		.loc 1 76 17 is_stmt 0 view .LVU51
+ 203 006e B7EEC81A 		vcvt.f64.f32	d1, s16
+  76:application/gimbal/gimbal.c ****     T[1][0] = sin_theta;
+ 204              		.loc 1 76 20 view .LVU52
+ 205 0072 21EE097B 		vmul.f64	d7, d1, d9
+  76:application/gimbal/gimbal.c ****     T[1][0] = sin_theta;
+ 206              		.loc 1 76 13 view .LVU53
+ 207 0076 84ED067B 		vstr.64	d7, [r4, #24]
+  77:application/gimbal/gimbal.c ****     T[1][1] = cos_theta * cos_alpha;
+ 208              		.loc 1 77 5 is_stmt 1 view .LVU54
+  77:application/gimbal/gimbal.c ****     T[1][1] = cos_theta * cos_alpha;
+ 209              		.loc 1 77 13 is_stmt 0 view .LVU55
+ 210 007a 84ED08CB 		vstr.64	d12, [r4, #32]
+  78:application/gimbal/gimbal.c ****     T[1][2] = -cos_theta * sin_alpha;
+ 211              		.loc 1 78 5 is_stmt 1 view .LVU56
+  78:application/gimbal/gimbal.c ****     T[1][2] = -cos_theta * sin_alpha;
+ 212              		.loc 1 78 25 is_stmt 0 view .LVU57
+ 213 007e 29EE0B7B 		vmul.f64	d7, d9, d11
+  78:application/gimbal/gimbal.c ****     T[1][2] = -cos_theta * sin_alpha;
+ 214              		.loc 1 78 13 view .LVU58
+ 215 0082 84ED0A7B 		vstr.64	d7, [r4, #40]
+  79:application/gimbal/gimbal.c ****     T[1][3] = dh.a * sin_theta;
+ 216              		.loc 1 79 5 is_stmt 1 view .LVU59
+  79:application/gimbal/gimbal.c ****     T[1][3] = dh.a * sin_theta;
+ 217              		.loc 1 79 26 is_stmt 0 view .LVU60
+ 218 0086 29EE409B 		vnmul.f64	d9, d9, d0
+ 219              	.LVL18:
+  79:application/gimbal/gimbal.c ****     T[1][3] = dh.a * sin_theta;
+ 220              		.loc 1 79 13 view .LVU61
+ 221 008a 84ED0C9B 		vstr.64	d9, [r4, #48]
+  80:application/gimbal/gimbal.c ****     T[2][0] = 0;
+ 222              		.loc 1 80 5 is_stmt 1 view .LVU62
+  80:application/gimbal/gimbal.c ****     T[2][0] = 0;
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 8
+
+
+ 223              		.loc 1 80 20 is_stmt 0 view .LVU63
+ 224 008e 21EE0C1B 		vmul.f64	d1, d1, d12
+  80:application/gimbal/gimbal.c ****     T[2][0] = 0;
+ 225              		.loc 1 80 13 view .LVU64
+ 226 0092 84ED0E1B 		vstr.64	d1, [r4, #56]
+  81:application/gimbal/gimbal.c ****     T[2][1] = sin_alpha;
+ 227              		.loc 1 81 5 is_stmt 1 view .LVU65
+  81:application/gimbal/gimbal.c ****     T[2][1] = sin_alpha;
+ 228              		.loc 1 81 13 is_stmt 0 view .LVU66
+ 229 0096 0022     		movs	r2, #0
+ 230 0098 0023     		movs	r3, #0
+ 231 009a C4E91023 		strd	r2, [r4, #64]
+  82:application/gimbal/gimbal.c ****     T[2][2] = cos_alpha;
+ 232              		.loc 1 82 5 is_stmt 1 view .LVU67
+  82:application/gimbal/gimbal.c ****     T[2][2] = cos_alpha;
+ 233              		.loc 1 82 13 is_stmt 0 view .LVU68
+ 234 009e 84ED120B 		vstr.64	d0, [r4, #72]
+  83:application/gimbal/gimbal.c ****     T[2][3] = dh.d;
+ 235              		.loc 1 83 5 is_stmt 1 view .LVU69
+  83:application/gimbal/gimbal.c ****     T[2][3] = dh.d;
+ 236              		.loc 1 83 13 is_stmt 0 view .LVU70
+ 237 00a2 84ED14BB 		vstr.64	d11, [r4, #80]
+  84:application/gimbal/gimbal.c ****     T[3][0] = 0;
+ 238              		.loc 1 84 5 is_stmt 1 view .LVU71
+  84:application/gimbal/gimbal.c ****     T[3][0] = 0;
+ 239              		.loc 1 84 17 is_stmt 0 view .LVU72
+ 240 00a6 B7EEE87A 		vcvt.f64.f32	d7, s17
+  84:application/gimbal/gimbal.c ****     T[3][0] = 0;
+ 241              		.loc 1 84 13 view .LVU73
+ 242 00aa 84ED167B 		vstr.64	d7, [r4, #88]
+  85:application/gimbal/gimbal.c ****     T[3][1] = 0;
+ 243              		.loc 1 85 5 is_stmt 1 view .LVU74
+  85:application/gimbal/gimbal.c ****     T[3][1] = 0;
+ 244              		.loc 1 85 13 is_stmt 0 view .LVU75
+ 245 00ae C4E91823 		strd	r2, [r4, #96]
+  86:application/gimbal/gimbal.c ****     T[3][2] = 0;
+ 246              		.loc 1 86 5 is_stmt 1 view .LVU76
+  86:application/gimbal/gimbal.c ****     T[3][2] = 0;
+ 247              		.loc 1 86 13 is_stmt 0 view .LVU77
+ 248 00b2 C4E91A23 		strd	r2, [r4, #104]
+  87:application/gimbal/gimbal.c ****     T[3][3] = 1;
+ 249              		.loc 1 87 5 is_stmt 1 view .LVU78
+  87:application/gimbal/gimbal.c ****     T[3][3] = 1;
+ 250              		.loc 1 87 13 is_stmt 0 view .LVU79
+ 251 00b6 C4E91C23 		strd	r2, [r4, #112]
+  88:application/gimbal/gimbal.c **** }
+ 252              		.loc 1 88 5 is_stmt 1 view .LVU80
+  88:application/gimbal/gimbal.c **** }
+ 253              		.loc 1 88 13 is_stmt 0 view .LVU81
+ 254 00ba 0022     		movs	r2, #0
+ 255 00bc 034B     		ldr	r3, .L5
+ 256 00be C4E91E23 		strd	r2, [r4, #120]
+  89:application/gimbal/gimbal.c **** 
+ 257              		.loc 1 89 1 view .LVU82
+ 258 00c2 04B0     		add	sp, sp, #16
+ 259              	.LCFI3:
+ 260              		.cfi_def_cfa_offset 48
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 9
+
+
+ 261              		@ sp needed
+ 262 00c4 BDEC0A8B 		vldm	sp!, {d8-d12}
+ 263              	.LCFI4:
+ 264              		.cfi_restore 88
+ 265              		.cfi_restore 89
+ 266              		.cfi_restore 86
+ 267              		.cfi_restore 87
+ 268              		.cfi_restore 84
+ 269              		.cfi_restore 85
+ 270              		.cfi_restore 82
+ 271              		.cfi_restore 83
+ 272              		.cfi_restore 80
+ 273              		.cfi_restore 81
+ 274              		.cfi_def_cfa_offset 8
+ 275              	.LVL19:
+  89:application/gimbal/gimbal.c **** 
+ 276              		.loc 1 89 1 view .LVU83
+ 277 00c8 10BD     		pop	{r4, pc}
+ 278              	.LVL20:
+ 279              	.L6:
+  89:application/gimbal/gimbal.c **** 
+ 280              		.loc 1 89 1 view .LVU84
+ 281 00ca 00BF     		.align	2
+ 282              	.L5:
+ 283 00cc 0000F03F 		.word	1072693248
+ 284              		.cfi_endproc
+ 285              	.LFE402:
+ 287              		.section	.text.calculate_gravity_moment,"ax",%progbits
+ 288              		.align	1
+ 289              		.global	calculate_gravity_moment
+ 290              		.syntax unified
+ 291              		.thumb
+ 292              		.thumb_func
+ 294              	calculate_gravity_moment:
+ 295              	.LVL21:
+ 296              	.LFB403:
+  93:application/gimbal/gimbal.c **** double cg[3] = {link.cg, 0, 0}; // 连杆的重心位置，假设沿X轴
+ 297              		.loc 1 93 1 is_stmt 1 view -0
+ 298              		.cfi_startproc
+ 299              		@ args = 0, pretend = 0, frame = 64
+ 300              		@ frame_needed = 0, uses_anonymous_args = 0
+ 301              		@ link register save eliminated.
+  93:application/gimbal/gimbal.c **** double cg[3] = {link.cg, 0, 0}; // 连杆的重心位置，假设沿X轴
+ 302              		.loc 1 93 1 is_stmt 0 view .LVU86
+ 303 0000 90B0     		sub	sp, sp, #64
+ 304              	.LCFI5:
+ 305              		.cfi_def_cfa_offset 64
+ 306 0002 8DED010A 		vstr.32	s0, [sp, #4]
+ 307 0006 CDED020A 		vstr.32	s1, [sp, #8]
+ 308 000a 8DED031A 		vstr.32	s2, [sp, #12]
+  94:application/gimbal/gimbal.c **** // 计算每个关节的重力矩： 力矩 = r x F
+ 309              		.loc 1 94 1 is_stmt 1 view .LVU87
+  94:application/gimbal/gimbal.c **** // 计算每个关节的重力矩： 力矩 = r x F
+ 310              		.loc 1 94 21 is_stmt 0 view .LVU88
+ 311 000e B7EEC11A 		vcvt.f64.f32	d1, s2
+  94:application/gimbal/gimbal.c **** // 计算每个关节的重力矩： 力矩 = r x F
+ 312              		.loc 1 94 8 view .LVU89
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 10
+
+
+ 313 0012 8DED0A1B 		vstr.64	d1, [sp, #40]
+ 314 0016 9FED146B 		vldr.64	d6, .L9
+ 315 001a 8DED0C6B 		vstr.64	d6, [sp, #48]
+ 316 001e 8DED0E6B 		vstr.64	d6, [sp, #56]
+  96:application/gimbal/gimbal.c ****     *moment = r[0] * gravity_vector[1] - r[1] * gravity_vector[0];  // 使用2D叉积简
+ 317              		.loc 1 96 1 is_stmt 1 view .LVU90
+  96:application/gimbal/gimbal.c ****     *moment = r[0] * gravity_vector[1] - r[1] * gravity_vector[0];  // 使用2D叉积简
+ 318              		.loc 1 96 20 is_stmt 0 view .LVU91
+ 319 0022 90ED067B 		vldr.64	d7, [r0, #24]
+  96:application/gimbal/gimbal.c ****     *moment = r[0] * gravity_vector[1] - r[1] * gravity_vector[0];  // 使用2D叉积简
+ 320              		.loc 1 96 24 view .LVU92
+ 321 0026 31EE071B 		vadd.f64	d1, d1, d7
+  96:application/gimbal/gimbal.c ****     *moment = r[0] * gravity_vector[1] - r[1] * gravity_vector[0];  // 使用2D叉积简
+ 322              		.loc 1 96 8 view .LVU93
+ 323 002a 8DED041B 		vstr.64	d1, [sp, #16]
+  96:application/gimbal/gimbal.c ****     *moment = r[0] * gravity_vector[1] - r[1] * gravity_vector[0];  // 使用2D叉积简
+ 324              		.loc 1 96 37 view .LVU94
+ 325 002e 90ED0E7B 		vldr.64	d7, [r0, #56]
+  96:application/gimbal/gimbal.c ****     *moment = r[0] * gravity_vector[1] - r[1] * gravity_vector[0];  // 使用2D叉积简
+ 326              		.loc 1 96 41 view .LVU95
+ 327 0032 37EE067B 		vadd.f64	d7, d7, d6
+  96:application/gimbal/gimbal.c ****     *moment = r[0] * gravity_vector[1] - r[1] * gravity_vector[0];  // 使用2D叉积简
+ 328              		.loc 1 96 8 view .LVU96
+ 329 0036 8DED067B 		vstr.64	d7, [sp, #24]
+  96:application/gimbal/gimbal.c ****     *moment = r[0] * gravity_vector[1] - r[1] * gravity_vector[0];  // 使用2D叉积简
+ 330              		.loc 1 96 54 view .LVU97
+ 331 003a 90ED165B 		vldr.64	d5, [r0, #88]
+  96:application/gimbal/gimbal.c ****     *moment = r[0] * gravity_vector[1] - r[1] * gravity_vector[0];  // 使用2D叉积简
+ 332              		.loc 1 96 58 view .LVU98
+ 333 003e 35EE066B 		vadd.f64	d6, d5, d6
+  96:application/gimbal/gimbal.c ****     *moment = r[0] * gravity_vector[1] - r[1] * gravity_vector[0];  // 使用2D叉积简
+ 334              		.loc 1 96 8 view .LVU99
+ 335 0042 8DED086B 		vstr.64	d6, [sp, #32]
+  97:application/gimbal/gimbal.c **** // 累加总力矩
+ 336              		.loc 1 97 5 is_stmt 1 view .LVU100
+  97:application/gimbal/gimbal.c **** // 累加总力矩
+ 337              		.loc 1 97 36 is_stmt 0 view .LVU101
+ 338 0046 91ED026B 		vldr.64	d6, [r1, #8]
+  97:application/gimbal/gimbal.c **** // 累加总力矩
+ 339              		.loc 1 97 63 view .LVU102
+ 340 004a 91ED005B 		vldr.64	d5, [r1]
+  97:application/gimbal/gimbal.c **** // 累加总力矩
+ 341              		.loc 1 97 47 view .LVU103
+ 342 004e 27EE057B 		vmul.f64	d7, d7, d5
+  97:application/gimbal/gimbal.c **** // 累加总力矩
+ 343              		.loc 1 97 40 view .LVU104
+ 344 0052 11EE067B 		vnmls.f64	d7, d1, d6
+ 345 0056 B7EEC77B 		vcvt.f32.f64	s14, d7
+  97:application/gimbal/gimbal.c **** // 累加总力矩
+ 346              		.loc 1 97 13 view .LVU105
+ 347 005a 82ED007A 		vstr.32	s14, [r2]
+ 100:application/gimbal/gimbal.c **** // 
+ 348              		.loc 1 100 1 view .LVU106
+ 349 005e 10B0     		add	sp, sp, #64
+ 350              	.LCFI6:
+ 351              		.cfi_def_cfa_offset 0
+ 352              		@ sp needed
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 11
+
+
+ 353 0060 7047     		bx	lr
+ 354              	.L10:
+ 355 0062 00BFAFF3 		.align	3
+ 355      0080
+ 356              	.L9:
+ 357 0068 00000000 		.word	0
+ 358 006c 00000000 		.word	0
+ 359              		.cfi_endproc
+ 360              	.LFE403:
+ 362              		.section	.text.angle_offset_change,"ax",%progbits
+ 363              		.align	1
+ 364              		.global	angle_offset_change
+ 365              		.syntax unified
+ 366              		.thumb
+ 367              		.thumb_func
+ 369              	angle_offset_change:
+ 370              	.LVL22:
+ 371              	.LFB404:
+ 105:application/gimbal/gimbal.c ****     float diff = ecd - ecd_zero;
+ 372              		.loc 1 105 1 is_stmt 1 view -0
+ 373              		.cfi_startproc
+ 374              		@ args = 0, pretend = 0, frame = 0
+ 375              		@ frame_needed = 0, uses_anonymous_args = 0
+ 376              		@ link register save eliminated.
+ 106:application/gimbal/gimbal.c ****     if (diff > ecd_max / 2) diff -= ecd_max;
+ 377              		.loc 1 106 5 view .LVU108
+ 106:application/gimbal/gimbal.c ****     if (diff > ecd_max / 2) diff -= ecd_max;
+ 378              		.loc 1 106 11 is_stmt 0 view .LVU109
+ 379 0000 70EE600A 		vsub.f32	s1, s0, s1
+ 380              	.LVL23:
+ 107:application/gimbal/gimbal.c ****     else if (diff < -ecd_max / 2) diff += ecd_max;
+ 381              		.loc 1 107 5 is_stmt 1 view .LVU110
+ 107:application/gimbal/gimbal.c ****     else if (diff < -ecd_max / 2) diff += ecd_max;
+ 382              		.loc 1 107 24 is_stmt 0 view .LVU111
+ 383 0004 F6EE007A 		vmov.f32	s15, #5.0e-1
+ 384 0008 61EE277A 		vmul.f32	s15, s2, s15
+ 107:application/gimbal/gimbal.c ****     else if (diff < -ecd_max / 2) diff += ecd_max;
+ 385              		.loc 1 107 8 view .LVU112
+ 386 000c F4EEE07A 		vcmpe.f32	s15, s1
+ 387 0010 F1EE10FA 		vmrs	APSR_nzcv, FPSCR
+ 388 0014 0AD5     		bpl	.L18
+ 107:application/gimbal/gimbal.c ****     else if (diff < -ecd_max / 2) diff += ecd_max;
+ 389              		.loc 1 107 29 is_stmt 1 discriminator 1 view .LVU113
+ 107:application/gimbal/gimbal.c ****     else if (diff < -ecd_max / 2) diff += ecd_max;
+ 390              		.loc 1 107 34 is_stmt 0 discriminator 1 view .LVU114
+ 391 0016 70EEC10A 		vsub.f32	s1, s1, s2
+ 392              	.LVL24:
+ 393              	.L14:
+ 110:application/gimbal/gimbal.c ****     return angle;
+ 394              		.loc 1 110 5 is_stmt 1 view .LVU115
+ 110:application/gimbal/gimbal.c ****     return angle;
+ 395              		.loc 1 110 31 is_stmt 0 view .LVU116
+ 396 001a 70EEA00A 		vadd.f32	s1, s1, s1
+ 397              	.LVL25:
+ 110:application/gimbal/gimbal.c ****     return angle;
+ 398              		.loc 1 110 35 view .LVU117
+ 399 001e DFED087A 		vldr.32	s15, .L19
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 12
+
+
+ 400 0022 60EEA70A 		vmul.f32	s1, s1, s15
+ 401              	.LVL26:
+ 111:application/gimbal/gimbal.c **** }
+ 402              		.loc 1 111 5 is_stmt 1 view .LVU118
+ 112:application/gimbal/gimbal.c **** 
+ 403              		.loc 1 112 1 is_stmt 0 view .LVU119
+ 404 0026 80EE810A 		vdiv.f32	s0, s1, s2
+ 405              	.LVL27:
+ 112:application/gimbal/gimbal.c **** 
+ 406              		.loc 1 112 1 view .LVU120
+ 407 002a 7047     		bx	lr
+ 408              	.LVL28:
+ 409              	.L18:
+ 108:application/gimbal/gimbal.c **** 
+ 410              		.loc 1 108 10 is_stmt 1 view .LVU121
+ 108:application/gimbal/gimbal.c **** 
+ 411              		.loc 1 108 13 is_stmt 0 view .LVU122
+ 412 002c F1EE677A 		vneg.f32	s15, s15
+ 413 0030 F4EEE70A 		vcmpe.f32	s1, s15
+ 414 0034 F1EE10FA 		vmrs	APSR_nzcv, FPSCR
+ 415 0038 EFD5     		bpl	.L14
+ 108:application/gimbal/gimbal.c **** 
+ 416              		.loc 1 108 35 is_stmt 1 discriminator 1 view .LVU123
+ 108:application/gimbal/gimbal.c **** 
+ 417              		.loc 1 108 40 is_stmt 0 discriminator 1 view .LVU124
+ 418 003a 70EE810A 		vadd.f32	s1, s1, s2
+ 419              	.LVL29:
+ 108:application/gimbal/gimbal.c **** 
+ 420              		.loc 1 108 40 discriminator 1 view .LVU125
+ 421 003e ECE7     		b	.L14
+ 422              	.L20:
+ 423              		.align	2
+ 424              	.L19:
+ 425 0040 DB0F4940 		.word	1078530011
+ 426              		.cfi_endproc
+ 427              	.LFE404:
+ 429              		.section	.text.ecd_remap_to_center,"ax",%progbits
+ 430              		.align	1
+ 431              		.global	ecd_remap_to_center
+ 432              		.syntax unified
+ 433              		.thumb
+ 434              		.thumb_func
+ 436              	ecd_remap_to_center:
+ 437              	.LVL30:
+ 438              	.LFB405:
+ 115:application/gimbal/gimbal.c ****     // 1. 计算输入值相对于中心点的差值（环形）
+ 439              		.loc 1 115 1 is_stmt 1 view -0
+ 440              		.cfi_startproc
+ 441              		@ args = 0, pretend = 0, frame = 0
+ 442              		@ frame_needed = 0, uses_anonymous_args = 0
+ 443              		@ link register save eliminated.
+ 117:application/gimbal/gimbal.c ****     
+ 444              		.loc 1 117 5 view .LVU127
+ 117:application/gimbal/gimbal.c ****     
+ 445              		.loc 1 117 11 is_stmt 0 view .LVU128
+ 446 0000 30EE600A 		vsub.f32	s0, s0, s1
+ 447              	.LVL31:
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 13
+
+
+ 120:application/gimbal/gimbal.c ****         diff -= ecd_max;
+ 448              		.loc 1 120 5 is_stmt 1 view .LVU129
+ 120:application/gimbal/gimbal.c ****         diff -= ecd_max;
+ 449              		.loc 1 120 24 is_stmt 0 view .LVU130
+ 450 0004 F6EE007A 		vmov.f32	s15, #5.0e-1
+ 451 0008 61EE277A 		vmul.f32	s15, s2, s15
+ 120:application/gimbal/gimbal.c ****         diff -= ecd_max;
+ 452              		.loc 1 120 8 view .LVU131
+ 453 000c F4EEC07A 		vcmpe.f32	s15, s0
+ 454 0010 F1EE10FA 		vmrs	APSR_nzcv, FPSCR
+ 455 0014 12D5     		bpl	.L31
+ 121:application/gimbal/gimbal.c ****     } else if (diff < -ecd_max / 2) {
+ 456              		.loc 1 121 9 is_stmt 1 view .LVU132
+ 121:application/gimbal/gimbal.c ****     } else if (diff < -ecd_max / 2) {
+ 457              		.loc 1 121 14 is_stmt 0 view .LVU133
+ 458 0016 30EE410A 		vsub.f32	s0, s0, s2
+ 459              	.LVL32:
+ 460              	.L24:
+ 127:application/gimbal/gimbal.c ****     
+ 461              		.loc 1 127 5 is_stmt 1 view .LVU134
+ 127:application/gimbal/gimbal.c ****     
+ 462              		.loc 1 127 11 is_stmt 0 view .LVU135
+ 463 001a 77EE807A 		vadd.f32	s15, s15, s0
+ 464              	.LVL33:
+ 130:application/gimbal/gimbal.c ****     if (output > ecd_max) output = ecd_max;
+ 465              		.loc 1 130 5 is_stmt 1 view .LVU136
+ 130:application/gimbal/gimbal.c ****     if (output > ecd_max) output = ecd_max;
+ 466              		.loc 1 130 8 is_stmt 0 view .LVU137
+ 467 001e F5EEC07A 		vcmpe.f32	s15, #0
+ 468 0022 F1EE10FA 		vmrs	APSR_nzcv, FPSCR
+ 469 0026 13D4     		bmi	.L32
+ 470              	.LVL34:
+ 471              	.L26:
+ 131:application/gimbal/gimbal.c ****     
+ 472              		.loc 1 131 5 is_stmt 1 view .LVU138
+ 131:application/gimbal/gimbal.c ****     
+ 473              		.loc 1 131 8 is_stmt 0 view .LVU139
+ 474 0028 F4EEC17A 		vcmpe.f32	s15, s2
+ 475 002c F1EE10FA 		vmrs	APSR_nzcv, FPSCR
+ 476 0030 01DC     		bgt	.L27
+ 477 0032 B0EE671A 		vmov.f32	s2, s15
+ 478              	.LVL35:
+ 479              	.L27:
+ 133:application/gimbal/gimbal.c **** }
+ 480              		.loc 1 133 5 is_stmt 1 view .LVU140
+ 134:application/gimbal/gimbal.c **** static uint16_t float_to_uint(float x, float x_min, float x_max, uint8_t bits)
+ 481              		.loc 1 134 1 is_stmt 0 view .LVU141
+ 482 0036 B0EE410A 		vmov.f32	s0, s2
+ 483              	.LVL36:
+ 134:application/gimbal/gimbal.c **** static uint16_t float_to_uint(float x, float x_min, float x_max, uint8_t bits)
+ 484              		.loc 1 134 1 view .LVU142
+ 485 003a 7047     		bx	lr
+ 486              	.LVL37:
+ 487              	.L31:
+ 122:application/gimbal/gimbal.c ****         diff += ecd_max;
+ 488              		.loc 1 122 12 is_stmt 1 view .LVU143
+ 122:application/gimbal/gimbal.c ****         diff += ecd_max;
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 14
+
+
+ 489              		.loc 1 122 15 is_stmt 0 view .LVU144
+ 490 003c B1EE677A 		vneg.f32	s14, s15
+ 491 0040 B4EEC70A 		vcmpe.f32	s0, s14
+ 492 0044 F1EE10FA 		vmrs	APSR_nzcv, FPSCR
+ 493 0048 E7D5     		bpl	.L24
+ 123:application/gimbal/gimbal.c ****     }
+ 494              		.loc 1 123 9 is_stmt 1 view .LVU145
+ 123:application/gimbal/gimbal.c ****     }
+ 495              		.loc 1 123 14 is_stmt 0 view .LVU146
+ 496 004a 30EE010A 		vadd.f32	s0, s0, s2
+ 497              	.LVL38:
+ 123:application/gimbal/gimbal.c ****     }
+ 498              		.loc 1 123 14 view .LVU147
+ 499 004e E4E7     		b	.L24
+ 500              	.LVL39:
+ 501              	.L32:
+ 130:application/gimbal/gimbal.c ****     if (output > ecd_max) output = ecd_max;
+ 502              		.loc 1 130 28 discriminator 1 view .LVU148
+ 503 0050 DFED017A 		vldr.32	s15, .L33
+ 504              	.LVL40:
+ 130:application/gimbal/gimbal.c ****     if (output > ecd_max) output = ecd_max;
+ 505              		.loc 1 130 28 discriminator 1 view .LVU149
+ 506 0054 E8E7     		b	.L26
+ 507              	.L34:
+ 508 0056 00BF     		.align	2
+ 509              	.L33:
+ 510 0058 00000000 		.word	0
+ 511              		.cfi_endproc
+ 512              	.LFE405:
+ 514              		.section	.text.get_djmotor_ecd,"ax",%progbits
+ 515              		.align	1
+ 516              		.global	get_djmotor_ecd
+ 517              		.syntax unified
+ 518              		.thumb
+ 519              		.thumb_func
+ 521              	get_djmotor_ecd:
+ 522              	.LVL41:
+ 523              	.LFB408:
+ 147:application/gimbal/gimbal.c **** 
+ 148:application/gimbal/gimbal.c **** int16_t get_djmotor_ecd(DJIMotorInstance *motor)
+ 149:application/gimbal/gimbal.c **** {
+ 524              		.loc 1 149 1 is_stmt 1 view -0
+ 525              		.cfi_startproc
+ 526              		@ args = 0, pretend = 0, frame = 0
+ 527              		@ frame_needed = 0, uses_anonymous_args = 0
+ 528              		@ link register save eliminated.
+ 150:application/gimbal/gimbal.c ****     return motor->measure.ecd;
+ 529              		.loc 1 150 5 view .LVU151
+ 151:application/gimbal/gimbal.c **** }
+ 530              		.loc 1 151 1 is_stmt 0 view .LVU152
+ 531 0000 B0F90200 		ldrsh	r0, [r0, #2]
+ 532              	.LVL42:
+ 533              		.loc 1 151 1 view .LVU153
+ 534 0004 7047     		bx	lr
+ 535              		.cfi_endproc
+ 536              	.LFE408:
+ 538              		.section	.text.get_dmmotor_ecd,"ax",%progbits
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 15
+
+
+ 539              		.align	1
+ 540              		.global	get_dmmotor_ecd
+ 541              		.syntax unified
+ 542              		.thumb
+ 543              		.thumb_func
+ 545              	get_dmmotor_ecd:
+ 546              	.LVL43:
+ 547              	.LFB409:
+ 152:application/gimbal/gimbal.c **** int16_t get_dmmotor_ecd(DMMotorInstance *motor)
+ 153:application/gimbal/gimbal.c **** {
+ 548              		.loc 1 153 1 is_stmt 1 view -0
+ 549              		.cfi_startproc
+ 550              		@ args = 0, pretend = 0, frame = 0
+ 551              		@ frame_needed = 0, uses_anonymous_args = 0
+ 552              		.loc 1 153 1 is_stmt 0 view .LVU155
+ 553 0000 08B5     		push	{r3, lr}
+ 554              	.LCFI7:
+ 555              		.cfi_def_cfa_offset 8
+ 556              		.cfi_offset 3, -8
+ 557              		.cfi_offset 14, -4
+ 558 0002 0346     		mov	r3, r0
+ 154:application/gimbal/gimbal.c ****     uint16_t position_ecd =  float_to_uint(motor->measure.position,DM_P_MIN,DM_P_MAX,16);
+ 559              		.loc 1 154 5 is_stmt 1 view .LVU156
+ 560              		.loc 1 154 30 is_stmt 0 view .LVU157
+ 561 0004 1020     		movs	r0, #16
+ 562              	.LVL44:
+ 563              		.loc 1 154 30 view .LVU158
+ 564 0006 9FED051A 		vldr.32	s2, .L38
+ 565 000a DFED050A 		vldr.32	s1, .L38+4
+ 566 000e 93ED030A 		vldr.32	s0, [r3, #12]
+ 567 0012 FFF7FEFF 		bl	float_to_uint
+ 568              	.LVL45:
+ 155:application/gimbal/gimbal.c ****     return position_ecd;
+ 569              		.loc 1 155 5 is_stmt 1 view .LVU159
+ 156:application/gimbal/gimbal.c **** 
+ 157:application/gimbal/gimbal.c **** }
+ 570              		.loc 1 157 1 is_stmt 0 view .LVU160
+ 571 0016 00B2     		sxth	r0, r0
+ 572              		.loc 1 157 1 view .LVU161
+ 573 0018 08BD     		pop	{r3, pc}
+ 574              	.L39:
+ 575 001a 00BF     		.align	2
+ 576              	.L38:
+ 577 001c F90F4940 		.word	1078530041
+ 578 0020 F90F49C0 		.word	-1068953607
+ 579              		.cfi_endproc
+ 580              	.LFE409:
+ 582              		.section	.text.convert_to_hex_and_store,"ax",%progbits
+ 583              		.align	1
+ 584              		.global	convert_to_hex_and_store
+ 585              		.syntax unified
+ 586              		.thumb
+ 587              		.thumb_func
+ 589              	convert_to_hex_and_store:
+ 590              	.LVL46:
+ 591              	.LFB410:
+ 158:application/gimbal/gimbal.c **** void convert_to_hex_and_store(uint16_t value1,uint16_t value2,uint16_t value3,uint16_t value4,uint1
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 16
+
+
+ 592              		.loc 1 158 161 is_stmt 1 view -0
+ 593              		.cfi_startproc
+ 594              		@ args = 16, pretend = 0, frame = 0
+ 595              		@ frame_needed = 0, uses_anonymous_args = 0
+ 596              		.loc 1 158 161 is_stmt 0 view .LVU163
+ 597 0000 70B5     		push	{r4, r5, r6, lr}
+ 598              	.LCFI8:
+ 599              		.cfi_def_cfa_offset 16
+ 600              		.cfi_offset 4, -16
+ 601              		.cfi_offset 5, -12
+ 602              		.cfi_offset 6, -8
+ 603              		.cfi_offset 14, -4
+ 604 0002 BDF81050 		ldrh	r5, [sp, #16]
+ 605 0006 BDF814E0 		ldrh	lr, [sp, #20]
+ 606 000a BDF818C0 		ldrh	ip, [sp, #24]
+ 607 000e 079C     		ldr	r4, [sp, #28]
+ 159:application/gimbal/gimbal.c ****     // 将16位数值拆分成两个8位字节存储
+ 160:application/gimbal/gimbal.c ****     temp[0] = (value1 >> 8) & 0xFF;  // 高8位
+ 608              		.loc 1 160 5 is_stmt 1 view .LVU164
+ 609              		.loc 1 160 13 is_stmt 0 view .LVU165
+ 610 0010 060A     		lsrs	r6, r0, #8
+ 611 0012 2670     		strb	r6, [r4]
+ 161:application/gimbal/gimbal.c ****     temp[1] = value1 & 0xFF;         // 低8位
+ 612              		.loc 1 161 5 is_stmt 1 view .LVU166
+ 613              		.loc 1 161 13 is_stmt 0 view .LVU167
+ 614 0014 6070     		strb	r0, [r4, #1]
+ 162:application/gimbal/gimbal.c ****     temp[2] = (value2 >> 8) & 0xFF;  // 高8位
+ 615              		.loc 1 162 5 is_stmt 1 view .LVU168
+ 616              		.loc 1 162 13 is_stmt 0 view .LVU169
+ 617 0016 080A     		lsrs	r0, r1, #8
+ 618              	.LVL47:
+ 619              		.loc 1 162 13 view .LVU170
+ 620 0018 A070     		strb	r0, [r4, #2]
+ 163:application/gimbal/gimbal.c ****     temp[3] = value2 & 0xFF;         // 低8位
+ 621              		.loc 1 163 5 is_stmt 1 view .LVU171
+ 622              		.loc 1 163 13 is_stmt 0 view .LVU172
+ 623 001a E170     		strb	r1, [r4, #3]
+ 164:application/gimbal/gimbal.c ****     temp[4] = (value3 >> 8) & 0xFF;  // 高8位
+ 624              		.loc 1 164 5 is_stmt 1 view .LVU173
+ 625              		.loc 1 164 13 is_stmt 0 view .LVU174
+ 626 001c 110A     		lsrs	r1, r2, #8
+ 627              	.LVL48:
+ 628              		.loc 1 164 13 view .LVU175
+ 629 001e 2171     		strb	r1, [r4, #4]
+ 165:application/gimbal/gimbal.c ****     temp[5] = value3 & 0xFF;         // 低8位
+ 630              		.loc 1 165 5 is_stmt 1 view .LVU176
+ 631              		.loc 1 165 13 is_stmt 0 view .LVU177
+ 632 0020 6271     		strb	r2, [r4, #5]
+ 166:application/gimbal/gimbal.c ****     temp[6] = (value4 >> 8) & 0xFF;  // 高8位
+ 633              		.loc 1 166 5 is_stmt 1 view .LVU178
+ 634              		.loc 1 166 13 is_stmt 0 view .LVU179
+ 635 0022 1A0A     		lsrs	r2, r3, #8
+ 636              	.LVL49:
+ 637              		.loc 1 166 13 view .LVU180
+ 638 0024 A271     		strb	r2, [r4, #6]
+ 167:application/gimbal/gimbal.c ****     temp[7] = value4 & 0xFF;         // 低8位
+ 639              		.loc 1 167 5 is_stmt 1 view .LVU181
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 17
+
+
+ 640              		.loc 1 167 13 is_stmt 0 view .LVU182
+ 641 0026 E371     		strb	r3, [r4, #7]
+ 168:application/gimbal/gimbal.c ****     temp[8] = (value5 >> 8) & 0xFF;  // 高8位
+ 642              		.loc 1 168 5 is_stmt 1 view .LVU183
+ 643              		.loc 1 168 13 is_stmt 0 view .LVU184
+ 644 0028 2B0A     		lsrs	r3, r5, #8
+ 645              	.LVL50:
+ 646              		.loc 1 168 13 view .LVU185
+ 647 002a 2372     		strb	r3, [r4, #8]
+ 169:application/gimbal/gimbal.c ****     temp[9] = value5 & 0xFF;         // 低8位
+ 648              		.loc 1 169 5 is_stmt 1 view .LVU186
+ 649              		.loc 1 169 13 is_stmt 0 view .LVU187
+ 650 002c 6572     		strb	r5, [r4, #9]
+ 170:application/gimbal/gimbal.c ****     temp[10] = (value6 >> 8) & 0xFF;  // 高8位
+ 651              		.loc 1 170 5 is_stmt 1 view .LVU188
+ 652              		.loc 1 170 14 is_stmt 0 view .LVU189
+ 653 002e 4FEA1E23 		lsr	r3, lr, #8
+ 654 0032 A372     		strb	r3, [r4, #10]
+ 171:application/gimbal/gimbal.c ****     temp[11] = value6 & 0xFF;         // 低8位
+ 655              		.loc 1 171 5 is_stmt 1 view .LVU190
+ 656              		.loc 1 171 14 is_stmt 0 view .LVU191
+ 657 0034 84F80BE0 		strb	lr, [r4, #11]
+ 172:application/gimbal/gimbal.c ****     temp[12] = (value7 >> 8) & 0xFF;  // 高8位
+ 658              		.loc 1 172 5 is_stmt 1 view .LVU192
+ 659              		.loc 1 172 14 is_stmt 0 view .LVU193
+ 660 0038 4FEA1C23 		lsr	r3, ip, #8
+ 661 003c 2373     		strb	r3, [r4, #12]
+ 173:application/gimbal/gimbal.c ****     temp[13] = value7 & 0xFF;         // 低8位
+ 662              		.loc 1 173 5 is_stmt 1 view .LVU194
+ 663              		.loc 1 173 14 is_stmt 0 view .LVU195
+ 664 003e 84F80DC0 		strb	ip, [r4, #13]
+ 174:application/gimbal/gimbal.c **** 
+ 175:application/gimbal/gimbal.c **** 
+ 176:application/gimbal/gimbal.c ****     // 填充其余字节为0
+ 177:application/gimbal/gimbal.c ****     for(int i = 14; i < 30; i++) {
+ 665              		.loc 1 177 5 is_stmt 1 view .LVU196
+ 666              	.LBB2:
+ 667              		.loc 1 177 9 view .LVU197
+ 668              	.LVL51:
+ 669              		.loc 1 177 13 is_stmt 0 view .LVU198
+ 670 0042 0E23     		movs	r3, #14
+ 671              		.loc 1 177 5 view .LVU199
+ 672 0044 02E0     		b	.L41
+ 673              	.LVL52:
+ 674              	.L42:
+ 178:application/gimbal/gimbal.c ****         temp[i] = 0x00;
+ 675              		.loc 1 178 9 is_stmt 1 view .LVU200
+ 676              		.loc 1 178 17 is_stmt 0 view .LVU201
+ 677 0046 0022     		movs	r2, #0
+ 678 0048 E254     		strb	r2, [r4, r3]
+ 177:application/gimbal/gimbal.c ****         temp[i] = 0x00;
+ 679              		.loc 1 177 30 is_stmt 1 discriminator 3 view .LVU202
+ 680 004a 0133     		adds	r3, r3, #1
+ 681              	.LVL53:
+ 682              	.L41:
+ 177:application/gimbal/gimbal.c ****         temp[i] = 0x00;
+ 683              		.loc 1 177 23 discriminator 1 view .LVU203
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 18
+
+
+ 684 004c 1D2B     		cmp	r3, #29
+ 685 004e FADD     		ble	.L42
+ 686              	.LBE2:
+ 179:application/gimbal/gimbal.c ****     }
+ 180:application/gimbal/gimbal.c **** }
+ 687              		.loc 1 180 1 is_stmt 0 view .LVU204
+ 688 0050 70BD     		pop	{r4, r5, r6, pc}
+ 689              		.loc 1 180 1 view .LVU205
+ 690              		.cfi_endproc
+ 691              	.LFE410:
+ 693              		.section	.text.convert_16bit_to_bytesarray,"ax",%progbits
+ 694              		.align	1
+ 695              		.global	convert_16bit_to_bytesarray
+ 696              		.syntax unified
+ 697              		.thumb
+ 698              		.thumb_func
+ 700              	convert_16bit_to_bytesarray:
+ 701              	.LVL54:
+ 702              	.LFB411:
+ 181:application/gimbal/gimbal.c **** 
+ 182:application/gimbal/gimbal.c **** void convert_16bit_to_bytesarray(uint16_t *rawdata, uint8_t *temp)
+ 183:application/gimbal/gimbal.c **** {
+ 703              		.loc 1 183 1 is_stmt 1 view -0
+ 704              		.cfi_startproc
+ 705              		@ args = 0, pretend = 0, frame = 0
+ 706              		@ frame_needed = 0, uses_anonymous_args = 0
+ 707              		@ link register save eliminated.
+ 184:application/gimbal/gimbal.c ****     // 假设 rawdata 是一个指向 uint16_t 数组的指针，且长度已知
+ 185:application/gimbal/gimbal.c ****     int data_length = 7;  // 计算元素的数量
+ 708              		.loc 1 185 5 view .LVU207
+ 186:application/gimbal/gimbal.c **** 
+ 187:application/gimbal/gimbal.c ****     // 遍历 rawdata 数组，将每个 16 位数值转换为两个字节并存储到 temp 数组
+ 188:application/gimbal/gimbal.c ****     for (int i = 0; i < data_length; i++) {
+ 709              		.loc 1 188 5 view .LVU208
+ 710              	.LBB3:
+ 711              		.loc 1 188 10 view .LVU209
+ 712              		.loc 1 188 14 is_stmt 0 view .LVU210
+ 713 0000 0023     		movs	r3, #0
+ 714              		.loc 1 188 5 view .LVU211
+ 715 0002 0CE0     		b	.L45
+ 716              	.LVL55:
+ 717              	.L46:
+ 189:application/gimbal/gimbal.c ****         temp[i * 2] = (rawdata[i] >> 8) & 0xFF;  // 高8位
+ 718              		.loc 1 189 9 is_stmt 1 view .LVU212
+ 719              		.loc 1 189 31 is_stmt 0 view .LVU213
+ 720 0004 5A00     		lsls	r2, r3, #1
+ 721 0006 30F813C0 		ldrh	ip, [r0, r3, lsl #1]
+ 722              		.loc 1 189 21 view .LVU214
+ 723 000a 4FEA1C2C 		lsr	ip, ip, #8
+ 724 000e 01F813C0 		strb	ip, [r1, r3, lsl #1]
+ 190:application/gimbal/gimbal.c ****         temp[i * 2 + 1] = rawdata[i] & 0xFF;     // 低8位
+ 725              		.loc 1 190 9 is_stmt 1 view .LVU215
+ 726              		.loc 1 190 34 is_stmt 0 view .LVU216
+ 727 0012 30F813C0 		ldrh	ip, [r0, r3, lsl #1]
+ 728              		.loc 1 190 13 view .LVU217
+ 729 0016 0132     		adds	r2, r2, #1
+ 730              		.loc 1 190 25 view .LVU218
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 19
+
+
+ 731 0018 01F802C0 		strb	ip, [r1, r2]
+ 188:application/gimbal/gimbal.c ****         temp[i * 2] = (rawdata[i] >> 8) & 0xFF;  // 高8位
+ 732              		.loc 1 188 39 is_stmt 1 discriminator 3 view .LVU219
+ 733 001c 0133     		adds	r3, r3, #1
+ 734              	.LVL56:
+ 735              	.L45:
+ 188:application/gimbal/gimbal.c ****         temp[i * 2] = (rawdata[i] >> 8) & 0xFF;  // 高8位
+ 736              		.loc 1 188 23 discriminator 1 view .LVU220
+ 737 001e 062B     		cmp	r3, #6
+ 738 0020 F0DD     		ble	.L46
+ 739              	.LBE3:
+ 740              	.LBB4:
+ 191:application/gimbal/gimbal.c ****     }
+ 192:application/gimbal/gimbal.c **** 
+ 193:application/gimbal/gimbal.c ****     // 填充其余字节为0，假设 temp 数组大小为 30
+ 194:application/gimbal/gimbal.c ****     for (int i = data_length * 2; i < 30; i++) {
+ 741              		.loc 1 194 14 is_stmt 0 view .LVU221
+ 742 0022 0E23     		movs	r3, #14
+ 743              	.LVL57:
+ 744              		.loc 1 194 14 view .LVU222
+ 745 0024 02E0     		b	.L47
+ 746              	.LVL58:
+ 747              	.L48:
+ 195:application/gimbal/gimbal.c ****         temp[i] = 0x00;
+ 748              		.loc 1 195 9 is_stmt 1 view .LVU223
+ 749              		.loc 1 195 17 is_stmt 0 view .LVU224
+ 750 0026 0022     		movs	r2, #0
+ 751 0028 CA54     		strb	r2, [r1, r3]
+ 194:application/gimbal/gimbal.c ****         temp[i] = 0x00;
+ 752              		.loc 1 194 44 is_stmt 1 discriminator 3 view .LVU225
+ 753 002a 0133     		adds	r3, r3, #1
+ 754              	.LVL59:
+ 755              	.L47:
+ 194:application/gimbal/gimbal.c ****         temp[i] = 0x00;
+ 756              		.loc 1 194 37 discriminator 1 view .LVU226
+ 757 002c 1D2B     		cmp	r3, #29
+ 758 002e FADD     		ble	.L48
+ 759              	.LBE4:
+ 196:application/gimbal/gimbal.c ****     }
+ 197:application/gimbal/gimbal.c **** }
+ 760              		.loc 1 197 1 is_stmt 0 view .LVU227
+ 761 0030 7047     		bx	lr
+ 762              		.cfi_endproc
+ 763              	.LFE411:
+ 765              		.section	.text.calculate_gravity_compensation,"ax",%progbits
+ 766              		.align	1
+ 767              		.global	calculate_gravity_compensation
+ 768              		.syntax unified
+ 769              		.thumb
+ 770              		.thumb_func
+ 772              	calculate_gravity_compensation:
+ 773              	.LVL60:
+ 774              	.LFB412:
+ 198:application/gimbal/gimbal.c **** void calculate_gravity_compensation(float angles[MAX_AXES], float Kg[MAX_AXES], float theta_offset[
+ 775              		.loc 1 198 125 is_stmt 1 view -0
+ 776              		.cfi_startproc
+ 777              		@ args = 0, pretend = 0, frame = 0
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 20
+
+
+ 778              		@ frame_needed = 0, uses_anonymous_args = 0
+ 779              		.loc 1 198 125 is_stmt 0 view .LVU229
+ 780 0000 2DE9F041 		push	{r4, r5, r6, r7, r8, lr}
+ 781              	.LCFI9:
+ 782              		.cfi_def_cfa_offset 24
+ 783              		.cfi_offset 4, -24
+ 784              		.cfi_offset 5, -20
+ 785              		.cfi_offset 6, -16
+ 786              		.cfi_offset 7, -12
+ 787              		.cfi_offset 8, -8
+ 788              		.cfi_offset 14, -4
+ 789 0004 2DED028B 		vpush.64	{d8}
+ 790              	.LCFI10:
+ 791              		.cfi_def_cfa_offset 32
+ 792              		.cfi_offset 80, -32
+ 793              		.cfi_offset 81, -28
+ 794 0008 8046     		mov	r8, r0
+ 795 000a 0F46     		mov	r7, r1
+ 796 000c 1646     		mov	r6, r2
+ 199:application/gimbal/gimbal.c ****     // 从 motor[5] 到 motor[0] 计算重力补偿
+ 200:application/gimbal/gimbal.c ****     for (int i = num_axes - 1; i >= 0; i--) {  // 逆向循环
+ 797              		.loc 1 200 5 is_stmt 1 view .LVU230
+ 798              	.LBB5:
+ 799              		.loc 1 200 10 view .LVU231
+ 800              		.loc 1 200 14 is_stmt 0 view .LVU232
+ 801 000e 5C1E     		subs	r4, r3, #1
+ 802              	.LVL61:
+ 803              		.loc 1 200 5 view .LVU233
+ 804 0010 1CE0     		b	.L50
+ 805              	.LVL62:
+ 806              	.L51:
+ 807              	.LBB6:
+ 201:application/gimbal/gimbal.c ****         gravity_comp_data.gravity_torques[i] = 0.0f;
+ 808              		.loc 1 201 9 is_stmt 1 view .LVU234
+ 809              		.loc 1 201 46 is_stmt 0 view .LVU235
+ 810 0012 114D     		ldr	r5, .L53
+ 811 0014 05EB8405 		add	r5, r5, r4, lsl #2
+ 812 0018 0023     		movs	r3, #0
+ 813 001a 2B60     		str	r3, [r5]	@ float
+ 202:application/gimbal/gimbal.c ****         
+ 203:application/gimbal/gimbal.c ****         // 从 motor[i] 
+ 204:application/gimbal/gimbal.c ****         offset_angle = angles[i] + theta_offset[i];
+ 814              		.loc 1 204 9 is_stmt 1 view .LVU236
+ 815              		.loc 1 204 30 is_stmt 0 view .LVU237
+ 816 001c 08EB8403 		add	r3, r8, r4, lsl #2
+ 817 0020 93ED000A 		vldr.32	s0, [r3]
+ 818              		.loc 1 204 48 view .LVU238
+ 819 0024 06EB8403 		add	r3, r6, r4, lsl #2
+ 820 0028 D3ED007A 		vldr.32	s15, [r3]
+ 821              		.loc 1 204 34 view .LVU239
+ 822 002c 30EE270A 		vadd.f32	s0, s0, s15
+ 823              		.loc 1 204 22 view .LVU240
+ 824 0030 0A4B     		ldr	r3, .L53+4
+ 825 0032 83ED000A 		vstr.32	s0, [r3]
+ 205:application/gimbal/gimbal.c ****         float gravity_torques_max = Kg[i]  * 2;
+ 826              		.loc 1 205 9 is_stmt 1 view .LVU241
+ 827              		.loc 1 205 39 is_stmt 0 view .LVU242
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 21
+
+
+ 828 0036 07EB8403 		add	r3, r7, r4, lsl #2
+ 829 003a 93ED008A 		vldr.32	s16, [r3]
+ 830              	.LVL63:
+ 206:application/gimbal/gimbal.c ****        gravity_comp_data.gravity_torques[i] = Kg[i] * cosf(offset_angle);
+ 831              		.loc 1 206 8 is_stmt 1 view .LVU243
+ 832              		.loc 1 206 55 is_stmt 0 view .LVU244
+ 833 003e FFF7FEFF 		bl	cosf
+ 834              	.LVL64:
+ 835              		.loc 1 206 53 discriminator 1 view .LVU245
+ 836 0042 28EE008A 		vmul.f32	s16, s16, s0
+ 837              	.LVL65:
+ 838              		.loc 1 206 45 discriminator 1 view .LVU246
+ 839 0046 85ED008A 		vstr.32	s16, [r5]
+ 840              	.LBE6:
+ 200:application/gimbal/gimbal.c ****         gravity_comp_data.gravity_torques[i] = 0.0f;
+ 841              		.loc 1 200 41 is_stmt 1 discriminator 3 view .LVU247
+ 842 004a 013C     		subs	r4, r4, #1
+ 843              	.LVL66:
+ 844              	.L50:
+ 200:application/gimbal/gimbal.c ****         gravity_comp_data.gravity_torques[i] = 0.0f;
+ 845              		.loc 1 200 34 discriminator 1 view .LVU248
+ 846 004c 002C     		cmp	r4, #0
+ 847 004e E0DA     		bge	.L51
+ 200:application/gimbal/gimbal.c ****         gravity_comp_data.gravity_torques[i] = 0.0f;
+ 848              		.loc 1 200 34 is_stmt 0 discriminator 1 view .LVU249
+ 849              	.LBE5:
+ 207:application/gimbal/gimbal.c ****        /* if(fabs( Kg[i] ) >=fabs(gravity_torques_max * cosf(offset_angle)) )
+ 208:application/gimbal/gimbal.c ****             gravity_comp_data.gravity_torques[i] = Kg[i] * cosf(offset_angle);
+ 209:application/gimbal/gimbal.c ****         else 
+ 210:application/gimbal/gimbal.c ****         {
+ 211:application/gimbal/gimbal.c ****             if( cosf(offset_angle)> 0)
+ 212:application/gimbal/gimbal.c ****             gravity_comp_data.gravity_torques[i] = Kg[i] ;
+ 213:application/gimbal/gimbal.c ****             else if(cosf(offset_angle) < 0)
+ 214:application/gimbal/gimbal.c ****             gravity_comp_data.gravity_torques[i] = -1*Kg[i] ;
+ 215:application/gimbal/gimbal.c ****         }
+ 216:application/gimbal/gimbal.c ****             */
+ 217:application/gimbal/gimbal.c ****     }
+ 218:application/gimbal/gimbal.c **** }
+ 850              		.loc 1 218 1 view .LVU250
+ 851 0050 BDEC028B 		vldm	sp!, {d8}
+ 852              	.LCFI11:
+ 853              		.cfi_restore 80
+ 854              		.cfi_restore 81
+ 855              		.cfi_def_cfa_offset 24
+ 856 0054 BDE8F081 		pop	{r4, r5, r6, r7, r8, pc}
+ 857              	.LVL67:
+ 858              	.L54:
+ 859              		.loc 1 218 1 view .LVU251
+ 860              		.align	2
+ 861              	.L53:
+ 862 0058 00000000 		.word	gravity_comp_data
+ 863 005c 00000000 		.word	offset_angle
+ 864              		.cfi_endproc
+ 865              	.LFE412:
+ 867              		.section	.rodata.GimbalInit.str1.4,"aMS",%progbits,1
+ 868              		.align	2
+ 869              	.LC0:
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 22
+
+
+ 870 0000 67696D62 		.ascii	"gimbal_feed\000"
+ 870      616C5F66 
+ 870      65656400 
+ 871              		.align	2
+ 872              	.LC1:
+ 873 000c 67696D62 		.ascii	"gimbal_cmd\000"
+ 873      616C5F63 
+ 873      6D6400
+ 874              		.section	.text.GimbalInit,"ax",%progbits
+ 875              		.align	1
+ 876              		.global	GimbalInit
+ 877              		.syntax unified
+ 878              		.thumb
+ 879              		.thumb_func
+ 881              	GimbalInit:
+ 882              	.LFB413:
+ 219:application/gimbal/gimbal.c **** void GimbalInit()
+ 220:application/gimbal/gimbal.c **** {
+ 883              		.loc 1 220 1 is_stmt 1 view -0
+ 884              		.cfi_startproc
+ 885              		@ args = 0, pretend = 0, frame = 1296
+ 886              		@ frame_needed = 0, uses_anonymous_args = 0
+ 887 0000 2DE9F04F 		push	{r4, r5, r6, r7, r8, r9, r10, fp, lr}
+ 888              	.LCFI12:
+ 889              		.cfi_def_cfa_offset 36
+ 890              		.cfi_offset 4, -36
+ 891              		.cfi_offset 5, -32
+ 892              		.cfi_offset 6, -28
+ 893              		.cfi_offset 7, -24
+ 894              		.cfi_offset 8, -20
+ 895              		.cfi_offset 9, -16
+ 896              		.cfi_offset 10, -12
+ 897              		.cfi_offset 11, -8
+ 898              		.cfi_offset 14, -4
+ 899 0004 2DED028B 		vpush.64	{d8}
+ 900              	.LCFI13:
+ 901              		.cfi_def_cfa_offset 44
+ 902              		.cfi_offset 80, -44
+ 903              		.cfi_offset 81, -40
+ 904 0008 ADF2145D 		subw	sp, sp, #1300
+ 905              	.LCFI14:
+ 906              		.cfi_def_cfa_offset 1344
+ 221:application/gimbal/gimbal.c ****     hc05_msg= HC05Init(&huart10);
+ 907              		.loc 1 221 5 view .LVU253
+ 908              		.loc 1 221 15 is_stmt 0 view .LVU254
+ 909 000c 9048     		ldr	r0, .L57
+ 910 000e FFF7FEFF 		bl	HC05Init
+ 911              	.LVL68:
+ 912              		.loc 1 221 13 discriminator 1 view .LVU255
+ 913 0012 904B     		ldr	r3, .L57+4
+ 914 0014 1860     		str	r0, [r3]
+ 222:application/gimbal/gimbal.c ****     //hc05_msg_7 = HC07Init(&huart7);
+ 223:application/gimbal/gimbal.c ****     gimba_IMU_data = INS_Init(); // IMU先初始化,获取姿态数据指针赋给yaw电机的其�
+ 915              		.loc 1 223 5 is_stmt 1 view .LVU256
+ 916              		.loc 1 223 22 is_stmt 0 view .LVU257
+ 917 0016 FFF7FEFF 		bl	INS_Init
+ 918              	.LVL69:
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 23
+
+
+ 919              		.loc 1 223 20 discriminator 1 view .LVU258
+ 920 001a 8F4B     		ldr	r3, .L57+8
+ 921 001c 1860     		str	r0, [r3]
+ 224:application/gimbal/gimbal.c ****     Motor_Init_Config_s yaw_config = {
+ 922              		.loc 1 224 5 is_stmt 1 view .LVU259
+ 923              		.loc 1 224 25 is_stmt 0 view .LVU260
+ 924 001e D827     		movs	r7, #216
+ 925 0020 3A46     		mov	r2, r7
+ 926 0022 0021     		movs	r1, #0
+ 927 0024 0DF58760 		add	r0, sp, #1080
+ 928 0028 FFF7FEFF 		bl	memset
+ 929              	.LVL70:
+ 930 002c 8B4B     		ldr	r3, .L57+12
+ 931 002e 0DF24C42 		addw	r2, sp, #1100
+ 932 0032 1360     		str	r3, [r2]	@ float
+ 933 0034 8A4B     		ldr	r3, .L57+16
+ 934 0036 0DF58B62 		add	r2, sp, #1112
+ 935 003a 1360     		str	r3, [r2]	@ float
+ 936 003c 4FF07E59 		mov	r9, #1065353216
+ 937 0040 0DF25C43 		addw	r3, sp, #1116
+ 938 0044 C3F80090 		str	r9, [r3]	@ float
+ 939 0048 864B     		ldr	r3, .L57+20
+ 940 004a 0DF58C62 		add	r2, sp, #1120
+ 941 004e 1360     		str	r3, [r2]	@ float
+ 942 0050 854B     		ldr	r3, .L57+24
+ 943 0052 0DF26442 		addw	r2, sp, #1124
+ 944 0056 1360     		str	r3, [r2]	@ float
+ 945 0058 1723     		movs	r3, #23
+ 946 005a 8DF86C34 		strb	r3, [sp, #1132]
+ 947 005e 834B     		ldr	r3, .L57+28
+ 948 0060 0DF58E62 		add	r2, sp, #1136
+ 949 0064 1360     		str	r3, [r2]	@ float
+ 950 0066 824B     		ldr	r3, .L57+32
+ 951 0068 0DF27C42 		addw	r2, sp, #1148
+ 952 006c 1360     		str	r3, [r2]	@ float
+ 953 006e 0125     		movs	r5, #1
+ 954 0070 8DF8FB54 		strb	r5, [sp, #1275]
+ 955 0074 DFF85082 		ldr	r8, .L57+120
+ 956 0078 CDF8FC84 		str	r8, [sp, #1276]
+ 957 007c 0423     		movs	r3, #4
+ 958 007e CDF80035 		str	r3, [sp, #1280]
+ 225:application/gimbal/gimbal.c ****         .can_init_config = {
+ 226:application/gimbal/gimbal.c ****             .can_handle = &hcan1,
+ 227:application/gimbal/gimbal.c ****             .tx_id = 4,
+ 228:application/gimbal/gimbal.c ****         },
+ 229:application/gimbal/gimbal.c ****         .controller_param_init_config = {
+ 230:application/gimbal/gimbal.c ****             .current_PID = {
+ 231:application/gimbal/gimbal.c ****                 .Kp = 10, // 50
+ 232:application/gimbal/gimbal.c ****                 .Ki = 0.1, // 200
+ 233:application/gimbal/gimbal.c ****                 .Kd = 1,
+ 234:application/gimbal/gimbal.c ****                 .Output_LPF_RC = 0.005,
+ 235:application/gimbal/gimbal.c ****                 .Improve = PID_Trapezoid_Intergral | PID_Integral_Limit | PID_Derivative_On_Measure
+ 236:application/gimbal/gimbal.c ****                 .IntegralLimit = 3000,
+ 237:application/gimbal/gimbal.c ****                 .MaxOut = 10000,
+ 238:application/gimbal/gimbal.c ****                 .MaxOut_ = -10000
+ 239:application/gimbal/gimbal.c ****             },
+ 240:application/gimbal/gimbal.c **** 
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 24
+
+
+ 241:application/gimbal/gimbal.c ****             //.other_angle_feedback_ptr = &gravity_comp_data,
+ 242:application/gimbal/gimbal.c ****             //.other_speed_feedback_ptr = &gimba_IMU_data->Gyro[2], //&rotate_compensator,
+ 243:application/gimbal/gimbal.c ****             // .speed_feedforward_ptr = &chassis_fetch_data.real_wz
+ 244:application/gimbal/gimbal.c ****             //.current_feedforward_ptr =  &gravity_comp_data,
+ 245:application/gimbal/gimbal.c ****         },
+ 246:application/gimbal/gimbal.c ****         .controller_setting_init_config = {
+ 247:application/gimbal/gimbal.c ****             .angle_feedback_source = MOTOR_FEED,
+ 248:application/gimbal/gimbal.c ****             .speed_feedback_source = MOTOR_FEED,
+ 249:application/gimbal/gimbal.c ****             .outer_loop_type = OPEN_LOOP,
+ 250:application/gimbal/gimbal.c ****             .close_loop_type = OPEN_LOOP,
+ 251:application/gimbal/gimbal.c ****             .motor_reverse_flag = MOTOR_DIRECTION_NORMAL,
+ 252:application/gimbal/gimbal.c ****             .feedforward_flag = FEEDFORWARD_NONE,
+ 253:application/gimbal/gimbal.c ****         },
+ 254:application/gimbal/gimbal.c ****         .motor_type = GM6020};
+ 255:application/gimbal/gimbal.c **** 
+ 256:application/gimbal/gimbal.c ****     Motor_Init_Config_s pitch_config = {
+ 959              		.loc 1 256 5 is_stmt 1 view .LVU261
+ 960              		.loc 1 256 25 is_stmt 0 view .LVU262
+ 961 0082 D8AC     		add	r4, sp, #864
+ 962 0084 3A46     		mov	r2, r7
+ 963 0086 0021     		movs	r1, #0
+ 964 0088 2046     		mov	r0, r4
+ 965 008a FFF7FEFF 		bl	memset
+ 966              	.LVL71:
+ 967 008e 794B     		ldr	r3, .L57+36
+ 968 0090 E364     		str	r3, [r4, #76]	@ float
+ 969 0092 794A     		ldr	r2, .L57+40
+ 970 0094 A265     		str	r2, [r4, #88]	@ float
+ 971 0096 794A     		ldr	r2, .L57+44
+ 972 0098 2266     		str	r2, [r4, #96]	@ float
+ 973 009a 794A     		ldr	r2, .L57+48
+ 974 009c 6266     		str	r2, [r4, #100]	@ float
+ 975 009e 4FF00701 		mov	r1, #7
+ 976 00a2 84F86C10 		strb	r1, [r4, #108]
+ 977 00a6 774A     		ldr	r2, .L57+52
+ 978 00a8 2267     		str	r2, [r4, #112]	@ float
+ 979 00aa 774A     		ldr	r2, .L57+56
+ 980 00ac C4F88420 		str	r2, [r4, #132]	@ float
+ 981 00b0 764A     		ldr	r2, .L57+60
+ 982 00b2 C4F89420 		str	r2, [r4, #148]	@ float
+ 983 00b6 764A     		ldr	r2, .L57+64
+ 984 00b8 C4F89820 		str	r2, [r4, #152]	@ float
+ 985 00bc 754A     		ldr	r2, .L57+68
+ 986 00be C4F89C20 		str	r2, [r4, #156]	@ float
+ 987 00c2 84F8A410 		strb	r1, [r4, #164]
+ 988 00c6 C4F8A830 		str	r3, [r4, #168]	@ float
+ 989 00ca 734B     		ldr	r3, .L57+72
+ 990 00cc C4F8B430 		str	r3, [r4, #180]	@ float
+ 991 00d0 724B     		ldr	r3, .L57+76
+ 992 00d2 C4F8B830 		str	r3, [r4, #184]	@ float
+ 993 00d6 4FF00403 		mov	r3, #4
+ 994 00da 84F8BC30 		strb	r3, [r4, #188]
+ 995 00de 4FF00603 		mov	r3, #6
+ 996 00e2 84F8BD30 		strb	r3, [r4, #189]
+ 997 00e6 84F8BE50 		strb	r5, [r4, #190]
+ 998 00ea 84F8C050 		strb	r5, [r4, #192]
+ 999 00ee 84F8C150 		strb	r5, [r4, #193]
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 25
+
+
+ 1000 00f2 0226     		movs	r6, #2
+ 1001 00f4 84F8C260 		strb	r6, [r4, #194]
+ 1002 00f8 84F8C350 		strb	r5, [r4, #195]
+ 1003 00fc C4F8C480 		str	r8, [r4, #196]
+ 1004 0100 C4F8C850 		str	r5, [r4, #200]
+ 257:application/gimbal/gimbal.c ****         .can_init_config = {
+ 258:application/gimbal/gimbal.c ****             .can_handle = &hcan1,
+ 259:application/gimbal/gimbal.c ****             .tx_id = 1,
+ 260:application/gimbal/gimbal.c ****         },   
+ 261:application/gimbal/gimbal.c ****         .controller_param_init_config = {
+ 262:application/gimbal/gimbal.c ****             .angle_PID = {
+ 263:application/gimbal/gimbal.c ****                 .Kp = 34, // 10
+ 264:application/gimbal/gimbal.c ****                 .Ki = 0,
+ 265:application/gimbal/gimbal.c ****                 .Kd = 0.26,
+ 266:application/gimbal/gimbal.c ****                 .Derivative_LPF_RC = 0.2,
+ 267:application/gimbal/gimbal.c ****                 .Output_LPF_RC = 0.13,
+ 268:application/gimbal/gimbal.c ****                 .Improve = PID_Trapezoid_Intergral | PID_Integral_Limit | PID_Derivative_On_Measure
+ 269:application/gimbal/gimbal.c ****                 .IntegralLimit = 100,
+ 270:application/gimbal/gimbal.c ****                 .MaxOut = 500,
+ 271:application/gimbal/gimbal.c ****                 .MaxOut_ = -500
+ 272:application/gimbal/gimbal.c ****             },
+ 273:application/gimbal/gimbal.c ****             .speed_PID = {
+ 274:application/gimbal/gimbal.c ****                 .Kp = 100,  // 50
+ 275:application/gimbal/gimbal.c ****                 .Ki = 350, // 350
+ 276:application/gimbal/gimbal.c ****                 .Kd = 0,   // 0
+ 277:application/gimbal/gimbal.c ****                 .Improve = PID_Trapezoid_Intergral | PID_Integral_Limit | PID_Derivative_On_Measure
+ 278:application/gimbal/gimbal.c ****                 .IntegralLimit = 2500,
+ 279:application/gimbal/gimbal.c ****                 .MaxOut = 25000,
+ 280:application/gimbal/gimbal.c ****                 .MaxOut_ = -25000
+ 281:application/gimbal/gimbal.c ****             },
+ 282:application/gimbal/gimbal.c ****             //.other_angle_feedback_ptr = &gimba_IMU_data->Pitch,
+ 283:application/gimbal/gimbal.c ****             // 还需要增加角速度额外反馈指针,注意方向,ins_task.md中有c板的body
+ 284:application/gimbal/gimbal.c ****             //.other_speed_feedback_ptr = (&gimba_IMU_data->Gyro[0]),
+ 285:application/gimbal/gimbal.c ****             //.speed_feedforward_ptr = &speed_forward,
+ 286:application/gimbal/gimbal.c ****         },
+ 287:application/gimbal/gimbal.c ****         .controller_setting_init_config = {
+ 288:application/gimbal/gimbal.c ****             .angle_feedback_source = OTHER_FEED,
+ 289:application/gimbal/gimbal.c ****             .speed_feedback_source = OTHER_FEED,
+ 290:application/gimbal/gimbal.c ****             .outer_loop_type = ANGLE_LOOP,
+ 291:application/gimbal/gimbal.c ****             .close_loop_type = SPEED_LOOP | ANGLE_LOOP,
+ 292:application/gimbal/gimbal.c ****             .feedforward_flag = SPEED_FEEDFORWARD,
+ 293:application/gimbal/gimbal.c ****             .motor_reverse_flag = MOTOR_DIRECTION_REVERSE
+ 294:application/gimbal/gimbal.c ****         },
+ 295:application/gimbal/gimbal.c ****         .motor_type = GM6020,
+ 296:application/gimbal/gimbal.c ****     };
+ 297:application/gimbal/gimbal.c ****       Motor_Init_Config_s steering_motor_config_1 = {
+ 1005              		.loc 1 297 7 is_stmt 1 view .LVU263
+ 1006              		.loc 1 297 27 is_stmt 0 view .LVU264
+ 1007 0104 3A46     		mov	r2, r7
+ 1008 0106 0021     		movs	r1, #0
+ 1009 0108 A2A8     		add	r0, sp, #648
+ 1010 010a FFF7FEFF 		bl	memset
+ 1011              	.LVL72:
+ 1012 010e CDF89892 		str	r9, [sp, #664]	@ float
+ 1013 0112 F1EE048A 		vmov.f32	s17, #5.0e+0
+ 1014 0116 CDEDCA8A 		vstr.32	s17, [sp, #808]
+ 1015 011a 4FF0470B 		mov	fp, #71
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 26
+
+
+ 1016 011e 8DF82CB3 		strb	fp, [sp, #812]
+ 1017 0122 B1EE088A 		vmov.f32	s16, #6.0e+0
+ 1018 0126 8DEDCC8A 		vstr.32	s16, [sp, #816]
+ 1019 012a 8DF84463 		strb	r6, [sp, #836]
+ 1020 012e 4FF00309 		mov	r9, #3
+ 1021 0132 8DF84593 		strb	r9, [sp, #837]
+ 1022 0136 4FF00808 		mov	r8, #8
+ 1023 013a 8DF84B83 		strb	r8, [sp, #843]
+ 1024 013e DFF88CA1 		ldr	r10, .L57+124
+ 1025 0142 CDF84CA3 		str	r10, [sp, #844]
+ 298:application/gimbal/gimbal.c ****         .can_init_config.can_handle = &hcan2,
+ 299:application/gimbal/gimbal.c **** 
+ 300:application/gimbal/gimbal.c ****         .controller_param_init_config = {
+ 301:application/gimbal/gimbal.c ****             .angle_PID={
+ 302:application/gimbal/gimbal.c ****                 .Kp = 0,
+ 303:application/gimbal/gimbal.c ****                 .Kp_big=0,
+ 304:application/gimbal/gimbal.c ****                 .Kp_small=0,
+ 305:application/gimbal/gimbal.c ****                 .Ki = 0, // 0.013
+ 306:application/gimbal/gimbal.c ****                 .Kd = 0,
+ 307:application/gimbal/gimbal.c ****                 .IntegralLimit = 6,
+ 308:application/gimbal/gimbal.c ****                 .Improve = PID_Trapezoid_Intergral | PID_Integral_Limit | PID_Derivative_On_Measure
+ 309:application/gimbal/gimbal.c ****                 .MaxOut = 0,
+ 310:application/gimbal/gimbal.c ****                 .DeadBand = 5,
+ 311:application/gimbal/gimbal.c ****             },
+ 312:application/gimbal/gimbal.c ****              .feedforward=1,
+ 313:application/gimbal/gimbal.c ****         },
+ 314:application/gimbal/gimbal.c **** 
+ 315:application/gimbal/gimbal.c ****         .controller_setting_init_config = {
+ 316:application/gimbal/gimbal.c ****             .angle_feedback_source = MOTOR_FEED,
+ 317:application/gimbal/gimbal.c ****             .speed_feedback_source = MOTOR_FEED,
+ 318:application/gimbal/gimbal.c ****             .outer_loop_type = SPEED_LOOP,
+ 319:application/gimbal/gimbal.c ****             .close_loop_type = SPEED_LOOP | CURRENT_LOOP,
+ 320:application/gimbal/gimbal.c ****         },
+ 321:application/gimbal/gimbal.c **** 
+ 322:application/gimbal/gimbal.c ****         .motor_type =  DM3510,
+ 323:application/gimbal/gimbal.c ****     };
+ 324:application/gimbal/gimbal.c ****       Motor_Init_Config_s steering_motor_config_2 = {
+ 1026              		.loc 1 324 7 is_stmt 1 view .LVU265
+ 1027              		.loc 1 324 27 is_stmt 0 view .LVU266
+ 1028 0146 3A46     		mov	r2, r7
+ 1029 0148 0021     		movs	r1, #0
+ 1030 014a 6CA8     		add	r0, sp, #432
+ 1031 014c FFF7FEFF 		bl	memset
+ 1032              	.LVL73:
+ 1033 0150 CDED948A 		vstr.32	s17, [sp, #592]
+ 1034 0154 8DF854B2 		strb	fp, [sp, #596]
+ 1035 0158 8DED968A 		vstr.32	s16, [sp, #600]
+ 1036 015c 8DF86C62 		strb	r6, [sp, #620]
+ 1037 0160 8DF86D92 		strb	r9, [sp, #621]
+ 1038 0164 8DF87382 		strb	r8, [sp, #627]
+ 1039 0168 CDF874A2 		str	r10, [sp, #628]
+ 325:application/gimbal/gimbal.c ****         .can_init_config.can_handle = &hcan2,
+ 326:application/gimbal/gimbal.c **** 
+ 327:application/gimbal/gimbal.c ****         .controller_param_init_config = {
+ 328:application/gimbal/gimbal.c ****             .angle_PID={
+ 329:application/gimbal/gimbal.c ****                 .Kp = 0,
+ 330:application/gimbal/gimbal.c ****                 .Kp_big=0,
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 27
+
+
+ 331:application/gimbal/gimbal.c ****                 .Kp_small=0,
+ 332:application/gimbal/gimbal.c ****                 .Ki = 0, // 0.013
+ 333:application/gimbal/gimbal.c ****                 .Kd = 0,
+ 334:application/gimbal/gimbal.c ****                 .IntegralLimit = 6,
+ 335:application/gimbal/gimbal.c ****                 .Improve = PID_Trapezoid_Intergral | PID_Integral_Limit | PID_Derivative_On_Measure
+ 336:application/gimbal/gimbal.c ****                 .MaxOut = 0,
+ 337:application/gimbal/gimbal.c ****                 .DeadBand = 5,
+ 338:application/gimbal/gimbal.c ****             },
+ 339:application/gimbal/gimbal.c ****             .feedforward=0,
+ 340:application/gimbal/gimbal.c ****         },
+ 341:application/gimbal/gimbal.c **** 
+ 342:application/gimbal/gimbal.c ****         .controller_setting_init_config = {
+ 343:application/gimbal/gimbal.c ****             .angle_feedback_source = MOTOR_FEED,
+ 344:application/gimbal/gimbal.c ****             .speed_feedback_source = MOTOR_FEED,
+ 345:application/gimbal/gimbal.c ****             .outer_loop_type = SPEED_LOOP,
+ 346:application/gimbal/gimbal.c ****             .close_loop_type = SPEED_LOOP | CURRENT_LOOP,
+ 347:application/gimbal/gimbal.c ****         },
+ 348:application/gimbal/gimbal.c **** 
+ 349:application/gimbal/gimbal.c ****         .motor_type =  DM3510,
+ 350:application/gimbal/gimbal.c ****     };
+ 351:application/gimbal/gimbal.c ****       Motor_Init_Config_s steering_motor_config_4 = {
+ 1040              		.loc 1 351 7 is_stmt 1 view .LVU267
+ 1041              		.loc 1 351 27 is_stmt 0 view .LVU268
+ 1042 016c 3A46     		mov	r2, r7
+ 1043 016e 0021     		movs	r1, #0
+ 1044 0170 0DEB0700 		add	r0, sp, r7
+ 1045 0174 FFF7FEFF 		bl	memset
+ 1046              	.LVL74:
+ 1047 0178 4FF08143 		mov	r3, #1082130432
+ 1048 017c 3A93     		str	r3, [sp, #232]	@ float
+ 1049 017e CDED5E8A 		vstr.32	s17, [sp, #376]
+ 1050 0182 8DF87CB1 		strb	fp, [sp, #380]
+ 1051 0186 8DED608A 		vstr.32	s16, [sp, #384]
+ 1052 018a 8DF89461 		strb	r6, [sp, #404]
+ 1053 018e 8DF89591 		strb	r9, [sp, #405]
+ 1054 0192 8DF89B81 		strb	r8, [sp, #411]
+ 1055 0196 CDF89CA1 		str	r10, [sp, #412]
+ 352:application/gimbal/gimbal.c ****         .can_init_config.can_handle = &hcan2,
+ 353:application/gimbal/gimbal.c **** 
+ 354:application/gimbal/gimbal.c ****         .controller_param_init_config = {
+ 355:application/gimbal/gimbal.c ****             .angle_PID={
+ 356:application/gimbal/gimbal.c ****                 .Kp = 0,
+ 357:application/gimbal/gimbal.c ****                 .Kp_big=0,
+ 358:application/gimbal/gimbal.c ****                 .Kp_small=0,
+ 359:application/gimbal/gimbal.c ****                 .Ki = 0, // 0.013
+ 360:application/gimbal/gimbal.c ****                 .Kd = 0,
+ 361:application/gimbal/gimbal.c ****                 .IntegralLimit = 6,
+ 362:application/gimbal/gimbal.c ****                 .Improve = PID_Trapezoid_Intergral | PID_Integral_Limit | PID_Derivative_On_Measure
+ 363:application/gimbal/gimbal.c ****                 .MaxOut = 0,
+ 364:application/gimbal/gimbal.c ****                 .DeadBand = 5,
+ 365:application/gimbal/gimbal.c ****             },
+ 366:application/gimbal/gimbal.c ****             .feedforward=4,
+ 367:application/gimbal/gimbal.c ****         },
+ 368:application/gimbal/gimbal.c **** 
+ 369:application/gimbal/gimbal.c ****         .controller_setting_init_config = {
+ 370:application/gimbal/gimbal.c ****             .angle_feedback_source = MOTOR_FEED,
+ 371:application/gimbal/gimbal.c ****             .speed_feedback_source = MOTOR_FEED,
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 28
+
+
+ 372:application/gimbal/gimbal.c ****             .outer_loop_type = SPEED_LOOP,
+ 373:application/gimbal/gimbal.c ****             .close_loop_type = SPEED_LOOP | CURRENT_LOOP,
+ 374:application/gimbal/gimbal.c ****         },
+ 375:application/gimbal/gimbal.c **** 
+ 376:application/gimbal/gimbal.c ****         .motor_type =  DM3510,
+ 377:application/gimbal/gimbal.c ****     };
+ 378:application/gimbal/gimbal.c ****       Motor_Init_Config_s steering_motor_config_5 = {
+ 1056              		.loc 1 378 7 is_stmt 1 view .LVU269
+ 1057              		.loc 1 378 27 is_stmt 0 view .LVU270
+ 1058 019a 3A46     		mov	r2, r7
+ 1059 019c 0021     		movs	r1, #0
+ 1060 019e 6846     		mov	r0, sp
+ 1061 01a0 FFF7FEFF 		bl	memset
+ 1062              	.LVL75:
+ 1063 01a4 CDED288A 		vstr.32	s17, [sp, #160]
+ 1064 01a8 8DF8A4B0 		strb	fp, [sp, #164]
+ 1065 01ac 8DED2A8A 		vstr.32	s16, [sp, #168]
+ 1066 01b0 8DF8BC60 		strb	r6, [sp, #188]
+ 1067 01b4 8DF8BD90 		strb	r9, [sp, #189]
+ 1068 01b8 8DF8C380 		strb	r8, [sp, #195]
+ 1069 01bc CDF8C4A0 		str	r10, [sp, #196]
+ 379:application/gimbal/gimbal.c ****         .can_init_config.can_handle = &hcan2,
+ 380:application/gimbal/gimbal.c **** 
+ 381:application/gimbal/gimbal.c ****         .controller_param_init_config = {
+ 382:application/gimbal/gimbal.c ****             .angle_PID={
+ 383:application/gimbal/gimbal.c ****                 .Kp = 0,
+ 384:application/gimbal/gimbal.c ****                 .Kp_big=0,
+ 385:application/gimbal/gimbal.c ****                 .Kp_small=0,
+ 386:application/gimbal/gimbal.c ****                 .Ki = 0, // 0.013
+ 387:application/gimbal/gimbal.c ****                 .Kd = 0,
+ 388:application/gimbal/gimbal.c ****                 .IntegralLimit = 6,
+ 389:application/gimbal/gimbal.c ****                 .Improve = PID_Trapezoid_Intergral | PID_Integral_Limit | PID_Derivative_On_Measure
+ 390:application/gimbal/gimbal.c ****                 .MaxOut = 0,
+ 391:application/gimbal/gimbal.c ****                 .DeadBand = 5,
+ 392:application/gimbal/gimbal.c ****             },
+ 393:application/gimbal/gimbal.c ****             .feedforward=0,
+ 394:application/gimbal/gimbal.c ****         },
+ 395:application/gimbal/gimbal.c **** 
+ 396:application/gimbal/gimbal.c ****         .controller_setting_init_config = {
+ 397:application/gimbal/gimbal.c ****             .angle_feedback_source = MOTOR_FEED,
+ 398:application/gimbal/gimbal.c ****             .speed_feedback_source = MOTOR_FEED,
+ 399:application/gimbal/gimbal.c ****             .outer_loop_type = SPEED_LOOP,
+ 400:application/gimbal/gimbal.c ****             .close_loop_type = SPEED_LOOP | CURRENT_LOOP,
+ 401:application/gimbal/gimbal.c ****         },
+ 402:application/gimbal/gimbal.c ****         
+ 403:application/gimbal/gimbal.c **** 
+ 404:application/gimbal/gimbal.c ****         .motor_type =  DM3510,
+ 405:application/gimbal/gimbal.c ****     };
+ 406:application/gimbal/gimbal.c **** 
+ 407:application/gimbal/gimbal.c ****    steering_motor_config_1.can_init_config.tx_id = 0x01;
+ 1070              		.loc 1 407 4 is_stmt 1 view .LVU271
+ 1071              		.loc 1 407 50 is_stmt 0 view .LVU272
+ 1072 01c0 D495     		str	r5, [sp, #848]
+ 408:application/gimbal/gimbal.c ****    steering_motor_config_1.can_init_config.rx_id = 0x05;
+ 1073              		.loc 1 408 4 is_stmt 1 view .LVU273
+ 1074              		.loc 1 408 50 is_stmt 0 view .LVU274
+ 1075 01c2 0523     		movs	r3, #5
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 29
+
+
+ 1076 01c4 D593     		str	r3, [sp, #852]
+ 409:application/gimbal/gimbal.c ****    steering_motor_config_1.controller_setting_init_config.motor_reverse_flag = MOTOR_DIRECTION_REVE
+ 1077              		.loc 1 409 4 is_stmt 1 view .LVU275
+ 1078              		.loc 1 409 78 is_stmt 0 view .LVU276
+ 1079 01c6 8DF84653 		strb	r5, [sp, #838]
+ 410:application/gimbal/gimbal.c ****    steering_motor_1 = DMMotorInit(&steering_motor_config_1);
+ 1080              		.loc 1 410 4 is_stmt 1 view .LVU277
+ 1081              		.loc 1 410 23 is_stmt 0 view .LVU278
+ 1082 01ca A2A8     		add	r0, sp, #648
+ 1083 01cc FFF7FEFF 		bl	DMMotorInit
+ 1084              	.LVL76:
+ 1085              		.loc 1 410 21 discriminator 1 view .LVU279
+ 1086 01d0 334B     		ldr	r3, .L57+80
+ 1087 01d2 1860     		str	r0, [r3]
+ 411:application/gimbal/gimbal.c **** 
+ 412:application/gimbal/gimbal.c ****    steering_motor_config_2.can_init_config.tx_id = 0x02;
+ 1088              		.loc 1 412 4 is_stmt 1 view .LVU280
+ 1089              		.loc 1 412 50 is_stmt 0 view .LVU281
+ 1090 01d4 9E96     		str	r6, [sp, #632]
+ 413:application/gimbal/gimbal.c ****    steering_motor_config_2.can_init_config.rx_id = 0x06;
+ 1091              		.loc 1 413 4 is_stmt 1 view .LVU282
+ 1092              		.loc 1 413 50 is_stmt 0 view .LVU283
+ 1093 01d6 0623     		movs	r3, #6
+ 1094 01d8 9F93     		str	r3, [sp, #636]
+ 414:application/gimbal/gimbal.c ****    steering_motor_config_2.controller_setting_init_config.motor_reverse_flag = MOTOR_DIRECTION_REVE
+ 1095              		.loc 1 414 4 is_stmt 1 view .LVU284
+ 1096              		.loc 1 414 78 is_stmt 0 view .LVU285
+ 1097 01da 8DF86E52 		strb	r5, [sp, #622]
+ 415:application/gimbal/gimbal.c ****    steering_motor_2 = DMMotorInit(&steering_motor_config_2);
+ 1098              		.loc 1 415 4 is_stmt 1 view .LVU286
+ 1099              		.loc 1 415 23 is_stmt 0 view .LVU287
+ 1100 01de 6CA8     		add	r0, sp, #432
+ 1101 01e0 FFF7FEFF 		bl	DMMotorInit
+ 1102              	.LVL77:
+ 1103              		.loc 1 415 21 discriminator 1 view .LVU288
+ 1104 01e4 2F4B     		ldr	r3, .L57+84
+ 1105 01e6 1860     		str	r0, [r3]
+ 416:application/gimbal/gimbal.c **** 
+ 417:application/gimbal/gimbal.c ****    steering_motor_config_4.can_init_config.tx_id = 0x03;
+ 1106              		.loc 1 417 4 is_stmt 1 view .LVU289
+ 1107              		.loc 1 417 50 is_stmt 0 view .LVU290
+ 1108 01e8 CDF8A091 		str	r9, [sp, #416]
+ 418:application/gimbal/gimbal.c ****    steering_motor_config_4.can_init_config.rx_id = 0x07;
+ 1109              		.loc 1 418 4 is_stmt 1 view .LVU291
+ 1110              		.loc 1 418 50 is_stmt 0 view .LVU292
+ 1111 01ec 0723     		movs	r3, #7
+ 1112 01ee 6993     		str	r3, [sp, #420]
+ 419:application/gimbal/gimbal.c ****    steering_motor_config_4.controller_setting_init_config.motor_reverse_flag = MOTOR_DIRECTION_REVE
+ 1113              		.loc 1 419 4 is_stmt 1 view .LVU293
+ 1114              		.loc 1 419 78 is_stmt 0 view .LVU294
+ 1115 01f0 8DF89651 		strb	r5, [sp, #406]
+ 420:application/gimbal/gimbal.c ****    steering_motor_4 = DMMotorInit(&steering_motor_config_4);
+ 1116              		.loc 1 420 4 is_stmt 1 view .LVU295
+ 1117              		.loc 1 420 23 is_stmt 0 view .LVU296
+ 1118 01f4 0DEB0700 		add	r0, sp, r7
+ 1119 01f8 FFF7FEFF 		bl	DMMotorInit
+ 1120              	.LVL78:
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 30
+
+
+ 1121              		.loc 1 420 21 discriminator 1 view .LVU297
+ 1122 01fc 2A4B     		ldr	r3, .L57+88
+ 1123 01fe 1860     		str	r0, [r3]
+ 421:application/gimbal/gimbal.c **** 
+ 422:application/gimbal/gimbal.c ****     steering_motor_config_5.can_init_config.tx_id = 0x04;
+ 1124              		.loc 1 422 5 is_stmt 1 view .LVU298
+ 1125              		.loc 1 422 51 is_stmt 0 view .LVU299
+ 1126 0200 0423     		movs	r3, #4
+ 1127 0202 3293     		str	r3, [sp, #200]
+ 423:application/gimbal/gimbal.c ****    steering_motor_config_5.can_init_config.rx_id = 0x08;
+ 1128              		.loc 1 423 4 is_stmt 1 view .LVU300
+ 1129              		.loc 1 423 50 is_stmt 0 view .LVU301
+ 1130 0204 CDF8CC80 		str	r8, [sp, #204]
+ 424:application/gimbal/gimbal.c ****    steering_motor_config_5.controller_setting_init_config.motor_reverse_flag = MOTOR_DIRECTION_REVE
+ 1131              		.loc 1 424 4 is_stmt 1 view .LVU302
+ 1132              		.loc 1 424 78 is_stmt 0 view .LVU303
+ 1133 0208 8DF8BE50 		strb	r5, [sp, #190]
+ 425:application/gimbal/gimbal.c ****    steering_motor_5 = DMMotorInit(&steering_motor_config_5);
+ 1134              		.loc 1 425 4 is_stmt 1 view .LVU304
+ 1135              		.loc 1 425 23 is_stmt 0 view .LVU305
+ 1136 020c 6846     		mov	r0, sp
+ 1137 020e FFF7FEFF 		bl	DMMotorInit
+ 1138              	.LVL79:
+ 1139              		.loc 1 425 21 discriminator 1 view .LVU306
+ 1140 0212 264B     		ldr	r3, .L57+92
+ 1141 0214 1860     		str	r0, [r3]
+ 426:application/gimbal/gimbal.c **** 
+ 427:application/gimbal/gimbal.c ****     // 电机对total_angle闭环,上电时为零,会保持静止,收到遥控器数据再动
+ 428:application/gimbal/gimbal.c ****      yaw_motor = DJIMotorInit(&yaw_config);
+ 1142              		.loc 1 428 6 is_stmt 1 view .LVU307
+ 1143              		.loc 1 428 18 is_stmt 0 view .LVU308
+ 1144 0216 0DF58760 		add	r0, sp, #1080
+ 1145 021a FFF7FEFF 		bl	DJIMotorInit
+ 1146              	.LVL80:
+ 1147              		.loc 1 428 16 discriminator 1 view .LVU309
+ 1148 021e 244B     		ldr	r3, .L57+96
+ 1149 0220 1860     		str	r0, [r3]
+ 429:application/gimbal/gimbal.c ****     pitch_motor = DJIMotorInit(&pitch_config);
+ 1150              		.loc 1 429 5 is_stmt 1 view .LVU310
+ 1151              		.loc 1 429 19 is_stmt 0 view .LVU311
+ 1152 0222 2046     		mov	r0, r4
+ 1153 0224 FFF7FEFF 		bl	DJIMotorInit
+ 1154              	.LVL81:
+ 1155              		.loc 1 429 17 discriminator 1 view .LVU312
+ 1156 0228 224B     		ldr	r3, .L57+100
+ 1157 022a 1860     		str	r0, [r3]
+ 430:application/gimbal/gimbal.c ****     // chassis_feed_sub = SubRegister("chassis_feed", sizeof(Chassis_Upload_Data_s));
+ 431:application/gimbal/gimbal.c ****     gimbal_pub = PubRegister("gimbal_feed", sizeof(Gimbal_Upload_Data_s));
+ 1158              		.loc 1 431 5 is_stmt 1 view .LVU313
+ 1159              		.loc 1 431 18 is_stmt 0 view .LVU314
+ 1160 022c 2821     		movs	r1, #40
+ 1161 022e 2248     		ldr	r0, .L57+104
+ 1162 0230 FFF7FEFF 		bl	PubRegister
+ 1163              	.LVL82:
+ 1164              		.loc 1 431 16 discriminator 1 view .LVU315
+ 1165 0234 214B     		ldr	r3, .L57+108
+ 1166 0236 1860     		str	r0, [r3]
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 31
+
+
+ 432:application/gimbal/gimbal.c ****     gimbal_sub = SubRegister("gimbal_cmd", sizeof(Gimbal_Ctrl_Cmd_s));
+ 1167              		.loc 1 432 5 is_stmt 1 view .LVU316
+ 1168              		.loc 1 432 18 is_stmt 0 view .LVU317
+ 1169 0238 0D21     		movs	r1, #13
+ 1170 023a 2148     		ldr	r0, .L57+112
+ 1171 023c FFF7FEFF 		bl	SubRegister
+ 1172              	.LVL83:
+ 1173              		.loc 1 432 16 discriminator 1 view .LVU318
+ 1174 0240 204B     		ldr	r3, .L57+116
+ 1175 0242 1860     		str	r0, [r3]
+ 433:application/gimbal/gimbal.c **** }
+ 1176              		.loc 1 433 1 view .LVU319
+ 1177 0244 0DF2145D 		addw	sp, sp, #1300
+ 1178              	.LCFI15:
+ 1179              		.cfi_def_cfa_offset 44
+ 1180              		@ sp needed
+ 1181 0248 BDEC028B 		vldm	sp!, {d8}
+ 1182              	.LCFI16:
+ 1183              		.cfi_restore 80
+ 1184              		.cfi_restore 81
+ 1185              		.cfi_def_cfa_offset 36
+ 1186 024c BDE8F08F 		pop	{r4, r5, r6, r7, r8, r9, r10, fp, pc}
+ 1187              	.L58:
+ 1188              		.align	2
+ 1189              	.L57:
+ 1190 0250 00000000 		.word	huart10
+ 1191 0254 00000000 		.word	hc05_msg
+ 1192 0258 00000000 		.word	gimba_IMU_data
+ 1193 025c 00002041 		.word	1092616192
+ 1194 0260 CDCCCC3D 		.word	1036831949
+ 1195 0264 00401C46 		.word	1176256512
+ 1196 0268 00401CC6 		.word	-971227136
+ 1197 026c 00803B45 		.word	1161527296
+ 1198 0270 0AD7A33B 		.word	1000593162
+ 1199 0274 0000C842 		.word	1120403456
+ 1200 0278 0000AF43 		.word	1135542272
+ 1201 027c 0050C346 		.word	1187205120
+ 1202 0280 0050C3C6 		.word	-960278528
+ 1203 0284 00401C45 		.word	1159479296
+ 1204 0288 00000842 		.word	1107820544
+ 1205 028c B81E853E 		.word	1048911544
+ 1206 0290 0000FA43 		.word	1140457472
+ 1207 0294 0000FAC3 		.word	-1007026176
+ 1208 0298 B81E053E 		.word	1040522936
+ 1209 029c CDCC4C3E 		.word	1045220557
+ 1210 02a0 00000000 		.word	steering_motor_1
+ 1211 02a4 00000000 		.word	steering_motor_2
+ 1212 02a8 00000000 		.word	steering_motor_4
+ 1213 02ac 00000000 		.word	steering_motor_5
+ 1214 02b0 00000000 		.word	yaw_motor
+ 1215 02b4 00000000 		.word	pitch_motor
+ 1216 02b8 00000000 		.word	.LC0
+ 1217 02bc 00000000 		.word	gimbal_pub
+ 1218 02c0 0C000000 		.word	.LC1
+ 1219 02c4 00000000 		.word	gimbal_sub
+ 1220 02c8 00000000 		.word	hfdcan1
+ 1221 02cc 00000000 		.word	hfdcan2
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 32
+
+
+ 1222              		.cfi_endproc
+ 1223              	.LFE413:
+ 1225              		.section	.text.GimbalTask,"ax",%progbits
+ 1226              		.align	1
+ 1227              		.global	GimbalTask
+ 1228              		.syntax unified
+ 1229              		.thumb
+ 1230              		.thumb_func
+ 1232              	GimbalTask:
+ 1233              	.LFB415:
+ 434:application/gimbal/gimbal.c **** static void change_spd_ford()
+ 435:application/gimbal/gimbal.c **** {
+ 436:application/gimbal/gimbal.c ****     if(pitch_motor->motor_controller.angle_PID.Err > 0)
+ 437:application/gimbal/gimbal.c ****         speed_forward = pitch_motor->motor_controller.angle_PID.Err > 0.5 ? (5 * cos(gimba_IMU_data
+ 438:application/gimbal/gimbal.c ****     else
+ 439:application/gimbal/gimbal.c ****         speed_forward = pitch_motor->motor_controller.angle_PID.Err < -0.5 ? (5 * cos(gimba_IMU_dat
+ 440:application/gimbal/gimbal.c **** }
+ 441:application/gimbal/gimbal.c **** /* 机器人云台控制核心任务,后续考虑只保留IMU控制,不再需要电机的反馈 */
+ 442:application/gimbal/gimbal.c **** 
+ 443:application/gimbal/gimbal.c **** void GimbalTask()
+ 444:application/gimbal/gimbal.c **** {
+ 1234              		.loc 1 444 1 is_stmt 1 view -0
+ 1235              		.cfi_startproc
+ 1236              		@ args = 0, pretend = 0, frame = 0
+ 1237              		@ frame_needed = 0, uses_anonymous_args = 0
+ 1238 0000 2DE9F84F 		push	{r3, r4, r5, r6, r7, r8, r9, r10, fp, lr}
+ 1239              	.LCFI17:
+ 1240              		.cfi_def_cfa_offset 40
+ 1241              		.cfi_offset 3, -40
+ 1242              		.cfi_offset 4, -36
+ 1243              		.cfi_offset 5, -32
+ 1244              		.cfi_offset 6, -28
+ 1245              		.cfi_offset 7, -24
+ 1246              		.cfi_offset 8, -20
+ 1247              		.cfi_offset 9, -16
+ 1248              		.cfi_offset 10, -12
+ 1249              		.cfi_offset 11, -8
+ 1250              		.cfi_offset 14, -4
+ 1251 0004 2DED048B 		vpush.64	{d8, d9}
+ 1252              	.LCFI18:
+ 1253              		.cfi_def_cfa_offset 56
+ 1254              		.cfi_offset 80, -56
+ 1255              		.cfi_offset 81, -52
+ 1256              		.cfi_offset 82, -48
+ 1257              		.cfi_offset 83, -44
+ 445:application/gimbal/gimbal.c ****      // 关节角度（由编码器提供）
+ 446:application/gimbal/gimbal.c **** // 连杆偏移量 d
+ 447:application/gimbal/gimbal.c **** // 连杆长度 a
+ 448:application/gimbal/gimbal.c **** // 连杆扭转角度 
+ 449:application/gimbal/gimbal.c **** 
+ 450:application/gimbal/gimbal.c ****     //angle_offset_change((float)steering_motor_4->measure.position,-0.46495,PI2);
+ 451:application/gimbal/gimbal.c ****     //angle_t[4] = steering_motor_4->measure.position;
+ 452:application/gimbal/gimbal.c ****     angle_t[4] = angle_offset_change((float)steering_motor_4->measure.position,-0.46495,PI2);
+ 1258              		.loc 1 452 5 view .LVU321
+ 1259              		.loc 1 452 61 is_stmt 0 view .LVU322
+ 1260 0008 C94F     		ldr	r7, .L63
+ 1261 000a 3B68     		ldr	r3, [r7]
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 33
+
+
+ 1262              		.loc 1 452 18 view .LVU323
+ 1263 000c 9FEDC91A 		vldr.32	s2, .L63+4
+ 1264 0010 DFEDC90A 		vldr.32	s1, .L63+8
+ 1265 0014 93ED030A 		vldr.32	s0, [r3, #12]
+ 1266 0018 FFF7FEFF 		bl	angle_offset_change
+ 1267              	.LVL84:
+ 1268              		.loc 1 452 16 discriminator 1 view .LVU324
+ 1269 001c C74C     		ldr	r4, .L63+12
+ 1270 001e 84ED040A 		vstr.32	s0, [r4, #16]
+ 453:application/gimbal/gimbal.c ****     angle_t[1] = steering_motor_1->measure.position;
+ 1271              		.loc 1 453 5 is_stmt 1 view .LVU325
+ 1272              		.loc 1 453 34 is_stmt 0 view .LVU326
+ 1273 0022 DFF8B483 		ldr	r8, .L63+168
+ 1274 0026 D8F80030 		ldr	r3, [r8]
+ 1275              		.loc 1 453 43 view .LVU327
+ 1276 002a DB68     		ldr	r3, [r3, #12]	@ float
+ 1277              		.loc 1 453 16 view .LVU328
+ 1278 002c 6360     		str	r3, [r4, #4]	@ float
+ 454:application/gimbal/gimbal.c **** 
+ 455:application/gimbal/gimbal.c ****     angle_t[0] = angle_offset_change((float)yaw_motor->measure.ecd,4670,8192);
+ 1279              		.loc 1 455 5 is_stmt 1 view .LVU329
+ 1280              		.loc 1 455 54 is_stmt 0 view .LVU330
+ 1281 002e DFF8A493 		ldr	r9, .L63+164
+ 1282 0032 D9F80030 		ldr	r3, [r9]
+ 1283              		.loc 1 455 63 view .LVU331
+ 1284 0036 5B88     		ldrh	r3, [r3, #2]
+ 1285 0038 00EE103A 		vmov	s0, r3	@ int
+ 1286              		.loc 1 455 18 view .LVU332
+ 1287 003c 9FEDC09A 		vldr.32	s18, .L63+16
+ 1288 0040 B0EE491A 		vmov.f32	s2, s18
+ 1289 0044 DFEDBF0A 		vldr.32	s1, .L63+20
+ 1290 0048 B8EE400A 		vcvt.f32.u32	s0, s0
+ 1291 004c FFF7FEFF 		bl	angle_offset_change
+ 1292              	.LVL85:
+ 1293              		.loc 1 455 16 discriminator 1 view .LVU333
+ 1294 0050 84ED000A 		vstr.32	s0, [r4]
+ 456:application/gimbal/gimbal.c ****     angle_test  =  angle_t[0] *180 /PI;
+ 1295              		.loc 1 456 5 is_stmt 1 view .LVU334
+ 1296              		.loc 1 456 31 is_stmt 0 view .LVU335
+ 1297 0054 DFEDBC8A 		vldr.32	s17, .L63+24
+ 1298 0058 20EE280A 		vmul.f32	s0, s0, s17
+ 1299              		.loc 1 456 36 view .LVU336
+ 1300 005c 9FEDBB8A 		vldr.32	s16, .L63+28
+ 1301 0060 C0EE087A 		vdiv.f32	s15, s0, s16
+ 1302              		.loc 1 456 17 view .LVU337
+ 1303 0064 BA4B     		ldr	r3, .L63+32
+ 1304 0066 C3ED007A 		vstr.32	s15, [r3]
+ 457:application/gimbal/gimbal.c ****     calculate_gravity_compensation(angle_t,kg_f,theta_offset_t,6);
+ 1305              		.loc 1 457 5 is_stmt 1 view .LVU338
+ 1306 006a 0623     		movs	r3, #6
+ 1307 006c B94A     		ldr	r2, .L63+36
+ 1308 006e BA49     		ldr	r1, .L63+40
+ 1309 0070 2046     		mov	r0, r4
+ 1310 0072 FFF7FEFF 		bl	calculate_gravity_compensation
+ 1311              	.LVL86:
+ 458:application/gimbal/gimbal.c ****     gravity_comp_data.gravity_torques[1] =0;
+ 1312              		.loc 1 458 5 view .LVU339
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 34
+
+
+ 1313              		.loc 1 458 42 is_stmt 0 view .LVU340
+ 1314 0076 B94B     		ldr	r3, .L63+44
+ 1315 0078 0022     		movs	r2, #0
+ 1316 007a 5A60     		str	r2, [r3, #4]	@ float
+ 459:application/gimbal/gimbal.c ****     dh1.alpha = angle_t[0];
+ 1317              		.loc 1 459 5 is_stmt 1 view .LVU341
+ 1318              		.loc 1 459 24 is_stmt 0 view .LVU342
+ 1319 007c D4ED001A 		vldr.32	s3, [r4]
+ 1320              		.loc 1 459 15 view .LVU343
+ 1321 0080 B74B     		ldr	r3, .L63+48
+ 1322 0082 C3ED031A 		vstr.32	s3, [r3, #12]
+ 460:application/gimbal/gimbal.c ****     dh2.alpha = angle_t[1];
+ 1323              		.loc 1 460 5 is_stmt 1 view .LVU344
+ 1324              		.loc 1 460 24 is_stmt 0 view .LVU345
+ 1325 0086 6268     		ldr	r2, [r4, #4]	@ float
+ 1326              		.loc 1 460 15 view .LVU346
+ 1327 0088 B64D     		ldr	r5, .L63+52
+ 1328 008a EA60     		str	r2, [r5, #12]	@ float
+ 461:application/gimbal/gimbal.c ****     dh4.alpha = angle_t[4] + PI;
+ 1329              		.loc 1 461 5 is_stmt 1 view .LVU347
+ 1330              		.loc 1 461 24 is_stmt 0 view .LVU348
+ 1331 008c D4ED047A 		vldr.32	s15, [r4, #16]
+ 1332              		.loc 1 461 28 view .LVU349
+ 1333 0090 77EE887A 		vadd.f32	s15, s15, s16
+ 1334              		.loc 1 461 15 view .LVU350
+ 1335 0094 B44C     		ldr	r4, .L63+56
+ 1336 0096 C4ED037A 		vstr.32	s15, [r4, #12]
+ 462:application/gimbal/gimbal.c **** 
+ 463:application/gimbal/gimbal.c ****     // 计算变换矩阵
+ 464:application/gimbal/gimbal.c ****     DH_Transform(dh1, T1);
+ 1337              		.loc 1 464 5 is_stmt 1 view .LVU351
+ 1338 009a B44E     		ldr	r6, .L63+60
+ 1339 009c 3046     		mov	r0, r6
+ 1340 009e 93ED000A 		vldr.32	s0, [r3]
+ 1341 00a2 D3ED010A 		vldr.32	s1, [r3, #4]
+ 1342 00a6 93ED021A 		vldr.32	s2, [r3, #8]
+ 1343 00aa FFF7FEFF 		bl	DH_Transform
+ 1344              	.LVL87:
+ 465:application/gimbal/gimbal.c ****     DH_Transform(dh2, T2);
+ 1345              		.loc 1 465 5 view .LVU352
+ 1346 00ae DFF83CA3 		ldr	r10, .L63+188
+ 1347 00b2 5046     		mov	r0, r10
+ 1348 00b4 95ED000A 		vldr.32	s0, [r5]
+ 1349 00b8 D5ED010A 		vldr.32	s1, [r5, #4]
+ 1350 00bc 95ED021A 		vldr.32	s2, [r5, #8]
+ 1351 00c0 D5ED031A 		vldr.32	s3, [r5, #12]
+ 1352 00c4 FFF7FEFF 		bl	DH_Transform
+ 1353              	.LVL88:
+ 466:application/gimbal/gimbal.c ****     DH_Transform(dh3, T3);
+ 1354              		.loc 1 466 5 view .LVU353
+ 1355 00c8 DFF824B3 		ldr	fp, .L63+192
+ 1356 00cc A84B     		ldr	r3, .L63+64
+ 1357 00ce 5846     		mov	r0, fp
+ 1358 00d0 93ED000A 		vldr.32	s0, [r3]
+ 1359 00d4 D3ED010A 		vldr.32	s1, [r3, #4]
+ 1360 00d8 93ED021A 		vldr.32	s2, [r3, #8]
+ 1361 00dc D3ED031A 		vldr.32	s3, [r3, #12]
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 35
+
+
+ 1362 00e0 FFF7FEFF 		bl	DH_Transform
+ 1363              	.LVL89:
+ 467:application/gimbal/gimbal.c ****     DH_Transform(dh4, T4);
+ 1364              		.loc 1 467 5 view .LVU354
+ 1365 00e4 A34D     		ldr	r5, .L63+68
+ 1366 00e6 2846     		mov	r0, r5
+ 1367 00e8 94ED000A 		vldr.32	s0, [r4]
+ 1368 00ec D4ED010A 		vldr.32	s1, [r4, #4]
+ 1369 00f0 94ED021A 		vldr.32	s2, [r4, #8]
+ 1370 00f4 D4ED031A 		vldr.32	s3, [r4, #12]
+ 1371 00f8 FFF7FEFF 		bl	DH_Transform
+ 1372              	.LVL90:
+ 468:application/gimbal/gimbal.c ****     // 计算每个关节的重力矩
+ 469:application/gimbal/gimbal.c ****     calculate_gravity_moment(link3, T3, gravity_vector, &moment3);
+ 1373              		.loc 1 469 5 view .LVU355
+ 1374 00fc 9E4C     		ldr	r4, .L63+72
+ 1375 00fe 9F4B     		ldr	r3, .L63+76
+ 1376 0100 9F4A     		ldr	r2, .L63+80
+ 1377 0102 2146     		mov	r1, r4
+ 1378 0104 5846     		mov	r0, fp
+ 1379 0106 93ED000A 		vldr.32	s0, [r3]
+ 1380 010a D3ED010A 		vldr.32	s1, [r3, #4]
+ 1381 010e 93ED021A 		vldr.32	s2, [r3, #8]
+ 1382 0112 FFF7FEFF 		bl	calculate_gravity_moment
+ 1383              	.LVL91:
+ 470:application/gimbal/gimbal.c ****     calculate_gravity_moment(link2, T2, gravity_vector, &moment2);
+ 1384              		.loc 1 470 5 view .LVU356
+ 1385 0116 9B4B     		ldr	r3, .L63+84
+ 1386 0118 9B4A     		ldr	r2, .L63+88
+ 1387 011a 2146     		mov	r1, r4
+ 1388 011c 5046     		mov	r0, r10
+ 1389 011e 93ED000A 		vldr.32	s0, [r3]
+ 1390 0122 D3ED010A 		vldr.32	s1, [r3, #4]
+ 1391 0126 93ED021A 		vldr.32	s2, [r3, #8]
+ 1392 012a FFF7FEFF 		bl	calculate_gravity_moment
+ 1393              	.LVL92:
+ 471:application/gimbal/gimbal.c ****     calculate_gravity_moment(link1, T1, gravity_vector, &moment1);
+ 1394              		.loc 1 471 5 view .LVU357
+ 1395 012e 974B     		ldr	r3, .L63+92
+ 1396 0130 974A     		ldr	r2, .L63+96
+ 1397 0132 2146     		mov	r1, r4
+ 1398 0134 3046     		mov	r0, r6
+ 1399 0136 93ED000A 		vldr.32	s0, [r3]
+ 1400 013a D3ED010A 		vldr.32	s1, [r3, #4]
+ 1401 013e 93ED021A 		vldr.32	s2, [r3, #8]
+ 1402 0142 FFF7FEFF 		bl	calculate_gravity_moment
+ 1403              	.LVL93:
+ 472:application/gimbal/gimbal.c ****     calculate_gravity_moment(link4, T4, gravity_vector, &moment4);
+ 1404              		.loc 1 472 5 view .LVU358
+ 1405 0146 934B     		ldr	r3, .L63+100
+ 1406 0148 934A     		ldr	r2, .L63+104
+ 1407 014a 2146     		mov	r1, r4
+ 1408 014c 2846     		mov	r0, r5
+ 1409 014e 93ED000A 		vldr.32	s0, [r3]
+ 1410 0152 D3ED010A 		vldr.32	s1, [r3, #4]
+ 1411 0156 93ED021A 		vldr.32	s2, [r3, #8]
+ 1412 015a FFF7FEFF 		bl	calculate_gravity_moment
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 36
+
+
+ 1413              	.LVL94:
+ 473:application/gimbal/gimbal.c ****     
+ 474:application/gimbal/gimbal.c ****     motor_rawtemp[0] = (uint16_t)ecd_remap_to_center((float)pitch_motor->measure.ecd,1332 ,8192);
+ 1414              		.loc 1 474 5 view .LVU359
+ 1415              		.loc 1 474 72 is_stmt 0 view .LVU360
+ 1416 015e 8F4B     		ldr	r3, .L63+108
+ 1417 0160 1B68     		ldr	r3, [r3]
+ 1418              		.loc 1 474 81 view .LVU361
+ 1419 0162 5B88     		ldrh	r3, [r3, #2]
+ 1420 0164 00EE103A 		vmov	s0, r3	@ int
+ 1421              		.loc 1 474 34 view .LVU362
+ 1422 0168 B0EE491A 		vmov.f32	s2, s18
+ 1423 016c DFED8C0A 		vldr.32	s1, .L63+112
+ 1424 0170 B8EE400A 		vcvt.f32.u32	s0, s0
+ 1425 0174 FFF7FEFF 		bl	ecd_remap_to_center
+ 1426              	.LVL95:
+ 1427              		.loc 1 474 24 discriminator 1 view .LVU363
+ 1428 0178 BCEEC00A 		vcvt.u32.f32	s0, s0
+ 1429 017c 10EE103A 		vmov	r3, s0	@ int
+ 1430 0180 9DB2     		uxth	r5, r3
+ 1431              		.loc 1 474 22 discriminator 1 view .LVU364
+ 1432 0182 884E     		ldr	r6, .L63+116
+ 1433 0184 3580     		strh	r5, [r6]	@ movhi
+ 475:application/gimbal/gimbal.c ****     motor_rawtemp[1] = (uint16_t)ecd_remap_to_center((float)yaw_motor->measure.ecd,4115,8192);
+ 1434              		.loc 1 475 5 is_stmt 1 view .LVU365
+ 1435              		.loc 1 475 70 is_stmt 0 view .LVU366
+ 1436 0186 D9F80030 		ldr	r3, [r9]
+ 1437              		.loc 1 475 79 view .LVU367
+ 1438 018a 5B88     		ldrh	r3, [r3, #2]
+ 1439 018c 00EE103A 		vmov	s0, r3	@ int
+ 1440              		.loc 1 475 34 view .LVU368
+ 1441 0190 B0EE491A 		vmov.f32	s2, s18
+ 1442 0194 DFED840A 		vldr.32	s1, .L63+120
+ 1443 0198 B8EE400A 		vcvt.f32.u32	s0, s0
+ 1444 019c FFF7FEFF 		bl	ecd_remap_to_center
+ 1445              	.LVL96:
+ 1446              		.loc 1 475 24 discriminator 1 view .LVU369
+ 1447 01a0 BCEEC00A 		vcvt.u32.f32	s0, s0
+ 1448 01a4 10EE103A 		vmov	r3, s0	@ int
+ 1449 01a8 9CB2     		uxth	r4, r3
+ 1450              		.loc 1 475 22 discriminator 1 view .LVU370
+ 1451 01aa 7480     		strh	r4, [r6, #2]	@ movhi
+ 476:application/gimbal/gimbal.c ****     motor_rawtemp[2] = get_dmmotor_ecd(steering_motor_1);
+ 1452              		.loc 1 476 5 is_stmt 1 view .LVU371
+ 1453              		.loc 1 476 24 is_stmt 0 view .LVU372
+ 1454 01ac D8F80000 		ldr	r0, [r8]
+ 1455 01b0 FFF7FEFF 		bl	get_dmmotor_ecd
+ 1456              	.LVL97:
+ 1457              		.loc 1 476 24 discriminator 1 view .LVU373
+ 1458 01b4 1FFA80F9 		uxth	r9, r0
+ 1459              		.loc 1 476 22 discriminator 1 view .LVU374
+ 1460 01b8 A6F80490 		strh	r9, [r6, #4]	@ movhi
+ 477:application/gimbal/gimbal.c ****     motor_rawtemp[3] = get_dmmotor_ecd(steering_motor_2);
+ 1461              		.loc 1 477 5 is_stmt 1 view .LVU375
+ 1462              		.loc 1 477 24 is_stmt 0 view .LVU376
+ 1463 01bc 7B4B     		ldr	r3, .L63+124
+ 1464 01be 1868     		ldr	r0, [r3]
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 37
+
+
+ 1465 01c0 FFF7FEFF 		bl	get_dmmotor_ecd
+ 1466              	.LVL98:
+ 1467              		.loc 1 477 24 discriminator 1 view .LVU377
+ 1468 01c4 1FFA80F8 		uxth	r8, r0
+ 1469              		.loc 1 477 22 discriminator 1 view .LVU378
+ 1470 01c8 A6F80680 		strh	r8, [r6, #6]	@ movhi
+ 478:application/gimbal/gimbal.c ****     motor_rawtemp[4] = get_dmmotor_ecd(steering_motor_4);
+ 1471              		.loc 1 478 5 is_stmt 1 view .LVU379
+ 1472              		.loc 1 478 24 is_stmt 0 view .LVU380
+ 1473 01cc 3868     		ldr	r0, [r7]
+ 1474 01ce FFF7FEFF 		bl	get_dmmotor_ecd
+ 1475              	.LVL99:
+ 1476              		.loc 1 478 24 discriminator 1 view .LVU381
+ 1477 01d2 1FFA80FA 		uxth	r10, r0
+ 1478              		.loc 1 478 22 discriminator 1 view .LVU382
+ 1479 01d6 A6F808A0 		strh	r10, [r6, #8]	@ movhi
+ 479:application/gimbal/gimbal.c ****     motor_rawtemp[5] = get_dmmotor_ecd(steering_motor_5);
+ 1480              		.loc 1 479 5 is_stmt 1 view .LVU383
+ 1481              		.loc 1 479 24 is_stmt 0 view .LVU384
+ 1482 01da 754B     		ldr	r3, .L63+128
+ 1483 01dc 1868     		ldr	r0, [r3]
+ 1484 01de FFF7FEFF 		bl	get_dmmotor_ecd
+ 1485              	.LVL100:
+ 1486              		.loc 1 479 24 discriminator 1 view .LVU385
+ 1487 01e2 87B2     		uxth	r7, r0
+ 1488              		.loc 1 479 22 discriminator 1 view .LVU386
+ 1489 01e4 7781     		strh	r7, [r6, #10]	@ movhi
+ 480:application/gimbal/gimbal.c **** 
+ 481:application/gimbal/gimbal.c ****     motor_test_180[0] = motor_rawtemp[0] / 8192.0f * 360 - 180;
+ 1490              		.loc 1 481 5 is_stmt 1 view .LVU387
+ 1491              		.loc 1 481 42 is_stmt 0 view .LVU388
+ 1492 01e6 07EE905A 		vmov	s15, r5	@ int
+ 1493 01ea F8EEE77A 		vcvt.f32.s32	s15, s15
+ 1494 01ee DFED716A 		vldr.32	s13, .L63+132
+ 1495 01f2 67EEA67A 		vmul.f32	s15, s15, s13
+ 1496              		.loc 1 481 52 view .LVU389
+ 1497 01f6 9FED707A 		vldr.32	s14, .L63+136
+ 1498 01fa 67EE877A 		vmul.f32	s15, s15, s14
+ 1499              		.loc 1 481 58 view .LVU390
+ 1500 01fe 77EEE87A 		vsub.f32	s15, s15, s17
+ 1501              		.loc 1 481 23 view .LVU391
+ 1502 0202 6E4D     		ldr	r5, .L63+140
+ 1503 0204 C5ED007A 		vstr.32	s15, [r5]
+ 482:application/gimbal/gimbal.c ****     motor_test_180[1] = motor_rawtemp[1] / 8192.0f * 360 - 180;
+ 1504              		.loc 1 482 5 is_stmt 1 view .LVU392
+ 1505              		.loc 1 482 42 is_stmt 0 view .LVU393
+ 1506 0208 07EE904A 		vmov	s15, r4	@ int
+ 1507 020c F8EEE77A 		vcvt.f32.s32	s15, s15
+ 1508 0210 67EEA67A 		vmul.f32	s15, s15, s13
+ 1509              		.loc 1 482 52 view .LVU394
+ 1510 0214 67EE877A 		vmul.f32	s15, s15, s14
+ 1511              		.loc 1 482 58 view .LVU395
+ 1512 0218 77EEE87A 		vsub.f32	s15, s15, s17
+ 1513              		.loc 1 482 23 view .LVU396
+ 1514 021c C5ED017A 		vstr.32	s15, [r5, #4]
+ 483:application/gimbal/gimbal.c ****     motor_test_180[2] = uint_to_float(motor_rawtemp[2],-PI,PI,16) / PI * 180;
+ 1515              		.loc 1 483 5 is_stmt 1 view .LVU397
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 38
+
+
+ 1516              		.loc 1 483 25 is_stmt 0 view .LVU398
+ 1517 0220 9FED679A 		vldr.32	s18, .L63+144
+ 1518 0224 1021     		movs	r1, #16
+ 1519 0226 F0EE480A 		vmov.f32	s1, s16
+ 1520 022a B0EE490A 		vmov.f32	s0, s18
+ 1521 022e 4846     		mov	r0, r9
+ 1522 0230 FFF7FEFF 		bl	uint_to_float
+ 1523              	.LVL101:
+ 1524              		.loc 1 483 67 discriminator 1 view .LVU399
+ 1525 0234 C0EE087A 		vdiv.f32	s15, s0, s16
+ 1526              		.loc 1 483 72 discriminator 1 view .LVU400
+ 1527 0238 67EEA87A 		vmul.f32	s15, s15, s17
+ 1528              		.loc 1 483 23 discriminator 1 view .LVU401
+ 1529 023c C5ED027A 		vstr.32	s15, [r5, #8]
+ 484:application/gimbal/gimbal.c ****     motor_test_180[3] = uint_to_float(motor_rawtemp[3],-PI,PI,16) / PI *180;
+ 1530              		.loc 1 484 5 is_stmt 1 view .LVU402
+ 1531              		.loc 1 484 25 is_stmt 0 view .LVU403
+ 1532 0240 1021     		movs	r1, #16
+ 1533 0242 F0EE480A 		vmov.f32	s1, s16
+ 1534 0246 B0EE490A 		vmov.f32	s0, s18
+ 1535 024a 4046     		mov	r0, r8
+ 1536 024c FFF7FEFF 		bl	uint_to_float
+ 1537              	.LVL102:
+ 1538              		.loc 1 484 67 discriminator 1 view .LVU404
+ 1539 0250 C0EE087A 		vdiv.f32	s15, s0, s16
+ 1540              		.loc 1 484 72 discriminator 1 view .LVU405
+ 1541 0254 67EEA87A 		vmul.f32	s15, s15, s17
+ 1542              		.loc 1 484 23 discriminator 1 view .LVU406
+ 1543 0258 C5ED037A 		vstr.32	s15, [r5, #12]
+ 485:application/gimbal/gimbal.c ****     motor_test_180[4] = uint_to_float(motor_rawtemp[4],-PI,PI,16) / PI *180;
+ 1544              		.loc 1 485 5 is_stmt 1 view .LVU407
+ 1545              		.loc 1 485 25 is_stmt 0 view .LVU408
+ 1546 025c 1021     		movs	r1, #16
+ 1547 025e F0EE480A 		vmov.f32	s1, s16
+ 1548 0262 B0EE490A 		vmov.f32	s0, s18
+ 1549 0266 5046     		mov	r0, r10
+ 1550 0268 FFF7FEFF 		bl	uint_to_float
+ 1551              	.LVL103:
+ 1552              		.loc 1 485 67 discriminator 1 view .LVU409
+ 1553 026c C0EE087A 		vdiv.f32	s15, s0, s16
+ 1554              		.loc 1 485 72 discriminator 1 view .LVU410
+ 1555 0270 67EEA87A 		vmul.f32	s15, s15, s17
+ 1556              		.loc 1 485 23 discriminator 1 view .LVU411
+ 1557 0274 C5ED047A 		vstr.32	s15, [r5, #16]
+ 486:application/gimbal/gimbal.c ****     motor_test_180[5] = uint_to_float(motor_rawtemp[5],-PI,PI,16) / PI *180;
+ 1558              		.loc 1 486 5 is_stmt 1 view .LVU412
+ 1559              		.loc 1 486 25 is_stmt 0 view .LVU413
+ 1560 0278 1021     		movs	r1, #16
+ 1561 027a F0EE480A 		vmov.f32	s1, s16
+ 1562 027e B0EE490A 		vmov.f32	s0, s18
+ 1563 0282 3846     		mov	r0, r7
+ 1564 0284 FFF7FEFF 		bl	uint_to_float
+ 1565              	.LVL104:
+ 1566              		.loc 1 486 67 discriminator 1 view .LVU414
+ 1567 0288 C0EE087A 		vdiv.f32	s15, s0, s16
+ 1568              		.loc 1 486 72 discriminator 1 view .LVU415
+ 1569 028c 67EEA87A 		vmul.f32	s15, s15, s17
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 39
+
+
+ 1570              		.loc 1 486 23 discriminator 1 view .LVU416
+ 1571 0290 C5ED057A 		vstr.32	s15, [r5, #20]
+ 487:application/gimbal/gimbal.c **** 
+ 488:application/gimbal/gimbal.c **** 
+ 489:application/gimbal/gimbal.c **** 
+ 490:application/gimbal/gimbal.c ****     //motor_rawtemp[6]= get_dmmotor_ecd(steering_motor_);
+ 491:application/gimbal/gimbal.c **** 
+ 492:application/gimbal/gimbal.c ****     //convert_to_hex_and_store(temp1,temp2,temp3,temp4,temp5,temp6,temp7, temp);  // 或 convert_to
+ 493:application/gimbal/gimbal.c ****     convert_16bit_to_bytesarray(motor_rawtemp,temp);
+ 1572              		.loc 1 493 5 is_stmt 1 view .LVU417
+ 1573 0294 4B49     		ldr	r1, .L63+148
+ 1574 0296 3046     		mov	r0, r6
+ 1575 0298 FFF7FEFF 		bl	convert_16bit_to_bytesarray
+ 1576              	.LVL105:
+ 494:application/gimbal/gimbal.c ****     uint32_t nows = HAL_GetTick();
+ 1577              		.loc 1 494 5 view .LVU418
+ 1578              		.loc 1 494 21 is_stmt 0 view .LVU419
+ 1579 029c FFF7FEFF 		bl	HAL_GetTick
+ 1580              	.LVL106:
+ 495:application/gimbal/gimbal.c **** 
+ 496:application/gimbal/gimbal.c ****     if(nows - hc05_last_time >=34)
+ 1581              		.loc 1 496 5 is_stmt 1 view .LVU420
+ 1582              		.loc 1 496 13 is_stmt 0 view .LVU421
+ 1583 02a0 494B     		ldr	r3, .L63+152
+ 1584 02a2 1B68     		ldr	r3, [r3]
+ 1585 02a4 C31A     		subs	r3, r0, r3
+ 1586              		.loc 1 496 7 view .LVU422
+ 1587 02a6 212B     		cmp	r3, #33
+ 1588 02a8 39D8     		bhi	.L62
+ 1589              	.LVL107:
+ 1590              	.L60:
+ 497:application/gimbal/gimbal.c ****     {
+ 498:application/gimbal/gimbal.c ****         hc05_interval = nows - hc05_last_time;  // 记录间隔
+ 499:application/gimbal/gimbal.c ****         hc05_last_time = nows;
+ 500:application/gimbal/gimbal.c **** 
+ 501:application/gimbal/gimbal.c ****         HC05_SendData(temp,30);
+ 502:application/gimbal/gimbal.c ****         //HC07_SendData(temp,30);
+ 503:application/gimbal/gimbal.c ****     }
+ 504:application/gimbal/gimbal.c **** 
+ 505:application/gimbal/gimbal.c **** 
+ 506:application/gimbal/gimbal.c **** 
+ 507:application/gimbal/gimbal.c ****     // 获取云台控制数据
+ 508:application/gimbal/gimbal.c ****     // 后续增加未收到数据的处理
+ 509:application/gimbal/gimbal.c ****     SubGetMessage(gimbal_sub, &gimbal_cmd_recv);
+ 1591              		.loc 1 509 5 is_stmt 1 view .LVU423
+ 1592 02aa 4849     		ldr	r1, .L63+156
+ 1593 02ac 484B     		ldr	r3, .L63+160
+ 1594 02ae 1868     		ldr	r0, [r3]
+ 1595 02b0 FFF7FEFF 		bl	SubGetMessage
+ 1596              	.LVL108:
+ 510:application/gimbal/gimbal.c ****     // SubGetMessage(chassis_feed_sub, (void *)&chassis_fetch_data);
+ 511:application/gimbal/gimbal.c ****     // change_spd_ford();
+ 512:application/gimbal/gimbal.c ****     // @todo:现在已不再需要电机反馈,实际上可以始终使用IMU的姿态数据来作�
+ 513:application/gimbal/gimbal.c ****     // 根据控制模式进行电机反馈切换和过渡,视觉模式在robot_cmd模块就已经�
+ 514:application/gimbal/gimbal.c **** 
+ 515:application/gimbal/gimbal.c ****     
+ 516:application/gimbal/gimbal.c ****         DJIMotorEnable(pitch_motor);
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 40
+
+
+ 1597              		.loc 1 516 9 view .LVU424
+ 1598 02b4 394B     		ldr	r3, .L63+108
+ 1599 02b6 1868     		ldr	r0, [r3]
+ 1600 02b8 FFF7FEFF 		bl	DJIMotorEnable
+ 1601              	.LVL109:
+ 517:application/gimbal/gimbal.c ****         DJIMotorEnable(yaw_motor);
+ 1602              		.loc 1 517 9 view .LVU425
+ 1603 02bc 454C     		ldr	r4, .L63+164
+ 1604 02be 2068     		ldr	r0, [r4]
+ 1605 02c0 FFF7FEFF 		bl	DJIMotorEnable
+ 1606              	.LVL110:
+ 518:application/gimbal/gimbal.c ****         DMMotorEnable(steering_motor_1);
+ 1607              		.loc 1 518 9 view .LVU426
+ 1608 02c4 444B     		ldr	r3, .L63+168
+ 1609 02c6 1868     		ldr	r0, [r3]
+ 1610 02c8 FFF7FEFF 		bl	DMMotorEnable
+ 1611              	.LVL111:
+ 519:application/gimbal/gimbal.c ****         DMMotorEnable(steering_motor_2);
+ 1612              		.loc 1 519 9 view .LVU427
+ 1613 02cc 374B     		ldr	r3, .L63+124
+ 1614 02ce 1868     		ldr	r0, [r3]
+ 1615 02d0 FFF7FEFF 		bl	DMMotorEnable
+ 1616              	.LVL112:
+ 520:application/gimbal/gimbal.c ****         DMMotorEnable(steering_motor_4);
+ 1617              		.loc 1 520 9 view .LVU428
+ 1618 02d4 164B     		ldr	r3, .L63
+ 1619 02d6 1868     		ldr	r0, [r3]
+ 1620 02d8 FFF7FEFF 		bl	DMMotorEnable
+ 1621              	.LVL113:
+ 521:application/gimbal/gimbal.c ****         DMMotorEnable(steering_motor_5);
+ 1622              		.loc 1 521 9 view .LVU429
+ 1623 02dc 344B     		ldr	r3, .L63+128
+ 1624 02de 1868     		ldr	r0, [r3]
+ 1625 02e0 FFF7FEFF 		bl	DMMotorEnable
+ 1626              	.LVL114:
+ 522:application/gimbal/gimbal.c **** 
+ 523:application/gimbal/gimbal.c ****        DJIMotorSetRef(yaw_motor,gravity_comp_data.gravity_torques[0]);  // 期望力矩对应电流
+ 1627              		.loc 1 523 8 view .LVU430
+ 1628 02e4 1D4B     		ldr	r3, .L63+44
+ 1629 02e6 93ED000A 		vldr.32	s0, [r3]
+ 1630 02ea 2068     		ldr	r0, [r4]
+ 1631 02ec FFF7FEFF 		bl	DJIMotorSetRef
+ 1632              	.LVL115:
+ 524:application/gimbal/gimbal.c **** 
+ 525:application/gimbal/gimbal.c ****     // switch (gimbal_cmd_recv.gimbal_mode)
+ 526:application/gimbal/gimbal.c ****     // {
+ 527:application/gimbal/gimbal.c ****     // // 停止
+ 528:application/gimbal/gimbal.c ****     // case GIMBAL_ZERO_FORCE:
+ 529:application/gimbal/gimbal.c ****     //     // DJIMotorStop(yaw_motor);
+ 530:application/gimbal/gimbal.c ****     //     DJIMotorStop(pitch_motor);
+ 531:application/gimbal/gimbal.c ****     //     break;
+ 532:application/gimbal/gimbal.c ****     // // 使用陀螺仪的反馈,底盘根据yaw电机的offset跟随云台或视觉模式采用
+ 533:application/gimbal/gimbal.c ****     // case GIMBAL_GYRO_MODE: // 后续只保留此模式
+ 534:application/gimbal/gimbal.c ****     //     // DJIMotorEnable(yaw_motor);
+ 535:application/gimbal/gimbal.c ****     //     DJIMotorEnable(pitch_motor);
+ 536:application/gimbal/gimbal.c ****     //     // DJIMotorChangeFeed(yaw_motor, ANGLE_LOOP, OTHER_FEED);
+ 537:application/gimbal/gimbal.c ****     //     // DJIMotorChangeFeed(yaw_motor, SPEED_LOOP, OTHER_FEED);
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 41
+
+
+ 538:application/gimbal/gimbal.c ****     //     DJIMotorChangeFeed(pitch_motor, ANGLE_LOOP, OTHER_FEED);
+ 539:application/gimbal/gimbal.c ****     //     DJIMotorChangeFeed(pitch_motor, SPEED_LOOP, OTHER_FEED);
+ 540:application/gimbal/gimbal.c ****     //     // DJIMotorSetRef(yaw_motor, gimbal_cmd_recv.yaw); // yaw和pitch会在robot_cmd中处�
+ 541:application/gimbal/gimbal.c ****     //     DJIMotorSetRef(pitch_motor, gimbal_cmd_recv.pitch);
+ 542:application/gimbal/gimbal.c ****     //     break;
+ 543:application/gimbal/gimbal.c ****     // // 云台自由模式,使用编码器反馈,底盘和云台分离,仅云台旋转,一般用�
+ 544:application/gimbal/gimbal.c ****     // case GIMBAL_FREE_MODE: // 后续删除,或加入云台追地盘的跟随模式(响应速度�
+ 545:application/gimbal/gimbal.c ****     //     // DJIMotorEnable(yaw_motor);
+ 546:application/gimbal/gimbal.c ****     //     DJIMotorEnable(pitch_motor);
+ 547:application/gimbal/gimbal.c ****     //     // DJIMotorChangeFeed(yaw_motor, ANGLE_LOOP, OTHER_FEED);
+ 548:application/gimbal/gimbal.c ****     //     // DJIMotorChangeFeed(yaw_motor, SPEED_LOOP, OTHER_FEED);
+ 549:application/gimbal/gimbal.c ****     //     DJIMotorOuterLoop(pitch_motor, SPEED_LOOP);
+ 550:application/gimbal/gimbal.c ****     //     DJIMotorChangeFeed(pitch_motor, SPEED_LOOP, MOTOR_FEED);
+ 551:application/gimbal/gimbal.c ****     //     // DJIMotorSetRef(yaw_motor, gimbal_cmd_recv.yaw); // yaw和pitch会在robot_cmd中处�
+ 552:application/gimbal/gimbal.c ****     //     DJIMotorSetRef(pitch_motor, gimbal_cmd_recv.pitch_v);
+ 553:application/gimbal/gimbal.c ****     //     break;
+ 554:application/gimbal/gimbal.c ****     // case GIMBAL_DEBUG_MODE:
+ 555:application/gimbal/gimbal.c ****     //     // DJIMotorStop(yaw_motor);
+ 556:application/gimbal/gimbal.c ****     //     //yaw_motor->stop_flag = MOTOR_DEBUG;
+ 557:application/gimbal/gimbal.c ****     //     break;
+ 558:application/gimbal/gimbal.c ****     // case GIMBAL_NAV_MODE:
+ 559:application/gimbal/gimbal.c ****         
+ 560:application/gimbal/gimbal.c ****     //     break;
+ 561:application/gimbal/gimbal.c ****     // default:
+ 562:application/gimbal/gimbal.c ****     //     break;
+ 563:application/gimbal/gimbal.c ****     // }
+ 564:application/gimbal/gimbal.c **** 
+ 565:application/gimbal/gimbal.c ****     // 在合适的地方添加pitch重力补偿前馈力矩
+ 566:application/gimbal/gimbal.c ****     // 根据IMU姿态/pitch电机角度反馈计算出当前配重下的重力矩
+ 567:application/gimbal/gimbal.c ****     // ...
+ 568:application/gimbal/gimbal.c ****     // DJIMotorStop(yaw_motor);
+ 569:application/gimbal/gimbal.c ****     // DJIMotorStop(pitch_motor);
+ 570:application/gimbal/gimbal.c ****     // 设置反馈数据,主要是imu和yaw的ecd
+ 571:application/gimbal/gimbal.c ****     gimbal_feedback_data.gimbal_imu_data = *gimba_IMU_data;
+ 1633              		.loc 1 571 5 view .LVU431
+ 1634              		.loc 1 571 42 is_stmt 0 view .LVU432
+ 1635 02f0 3A4D     		ldr	r5, .L63+172
+ 1636 02f2 AC46     		mov	ip, r5
+ 1637 02f4 3A4B     		ldr	r3, .L63+176
+ 1638 02f6 1C68     		ldr	r4, [r3]
+ 1639 02f8 0FCC     		ldmia	r4!, {r0, r1, r2, r3}
+ 1640 02fa ACE80F00 		stmia	ip!, {r0, r1, r2, r3}
+ 1641 02fe 0FCC     		ldmia	r4!, {r0, r1, r2, r3}
+ 1642 0300 ACE80F00 		stmia	ip!, {r0, r1, r2, r3}
+ 1643 0304 94E80300 		ldm	r4, {r0, r1}
+ 1644 0308 8CE80300 		stm	ip, {r0, r1}
+ 572:application/gimbal/gimbal.c ****     // gimbal_feedback_data.yaw_motor_single_round_angle = yaw_motor->measure.angle_single_round;
+ 573:application/gimbal/gimbal.c **** 
+ 574:application/gimbal/gimbal.c ****     // 推送消息
+ 575:application/gimbal/gimbal.c ****     PubPushMessage(gimbal_pub, (void *)&gimbal_feedback_data);
+ 1645              		.loc 1 575 5 is_stmt 1 view .LVU433
+ 1646 030c 2946     		mov	r1, r5
+ 1647 030e 354B     		ldr	r3, .L63+180
+ 1648 0310 1868     		ldr	r0, [r3]
+ 1649 0312 FFF7FEFF 		bl	PubPushMessage
+ 1650              	.LVL116:
+ 576:application/gimbal/gimbal.c ****     
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 42
+
+
+ 577:application/gimbal/gimbal.c **** }...
+ 1651              		.loc 1 577 1 is_stmt 0 view .LVU434
+ 1652 0316 BDEC048B 		vldm	sp!, {d8-d9}
+ 1653              	.LCFI19:
+ 1654              		.cfi_remember_state
+ 1655              		.cfi_restore 82
+ 1656              		.cfi_restore 83
+ 1657              		.cfi_restore 80
+ 1658              		.cfi_restore 81
+ 1659              		.cfi_def_cfa_offset 40
+ 1660 031a BDE8F88F 		pop	{r3, r4, r5, r6, r7, r8, r9, r10, fp, pc}
+ 1661              	.LVL117:
+ 1662              	.L62:
+ 1663              	.LCFI20:
+ 1664              		.cfi_restore_state
+ 498:application/gimbal/gimbal.c ****         hc05_interval = nows - hc05_last_time;  // 记录间隔
+ 1665              		.loc 1 498 9 is_stmt 1 view .LVU435
+ 498:application/gimbal/gimbal.c ****         hc05_interval = nows - hc05_last_time;  // 记录间隔
+ 1666              		.loc 1 498 23 is_stmt 0 view .LVU436
+ 1667 031e 324A     		ldr	r2, .L63+184
+ 1668 0320 1360     		str	r3, [r2]
+ 499:application/gimbal/gimbal.c ****         hc05_last_time = nows;
+ 1669              		.loc 1 499 9 is_stmt 1 view .LVU437
+ 499:application/gimbal/gimbal.c ****         hc05_last_time = nows;
+ 1670              		.loc 1 499 24 is_stmt 0 view .LVU438
+ 1671 0322 294B     		ldr	r3, .L63+152
+ 1672 0324 1860     		str	r0, [r3]
+ 501:application/gimbal/gimbal.c ****         HC05_SendData(temp,30);
+ 1673              		.loc 1 501 9 is_stmt 1 view .LVU439
+ 1674 0326 1E21     		movs	r1, #30
+ 1675 0328 2648     		ldr	r0, .L63+148
+ 1676              	.LVL118:
+ 501:application/gimbal/gimbal.c ****         HC05_SendData(temp,30);
+ 1677              		.loc 1 501 9 is_stmt 0 view .LVU440
+ 1678 032a FFF7FEFF 		bl	HC05_SendData
+ 1679              	.LVL119:
+ 501:application/gimbal/gimbal.c ****         HC05_SendData(temp,30);
+ 1680              		.loc 1 501 9 view .LVU441
+ 1681 032e BCE7     		b	.L60
+ 1682              	.L64:
+ 1683              		.align	2
+ 1684              	.L63:
+ 1685 0330 00000000 		.word	steering_motor_4
+ 1686 0334 DB0FC940 		.word	1086918619
+ 1687 0338 ED0DEEBE 		.word	-1091695123
+ 1688 033c 00000000 		.word	angle_t
+ 1689 0340 00000046 		.word	1174405120
+ 1690 0344 00F09145 		.word	1167192064
+ 1691 0348 00003443 		.word	1127481344
+ 1692 034c DB0F4940 		.word	1078530011
+ 1693 0350 00000000 		.word	angle_test
+ 1694 0354 00000000 		.word	theta_offset_t
+ 1695 0358 00000000 		.word	kg_f
+ 1696 035c 00000000 		.word	gravity_comp_data
+ 1697 0360 00000000 		.word	dh1
+ 1698 0364 00000000 		.word	dh2
+ 1699 0368 00000000 		.word	dh4
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 43
+
+
+ 1700 036c 00000000 		.word	T1
+ 1701 0370 00000000 		.word	dh3
+ 1702 0374 00000000 		.word	T4
+ 1703 0378 00000000 		.word	gravity_vector
+ 1704 037c 00000000 		.word	link3
+ 1705 0380 00000000 		.word	moment3
+ 1706 0384 00000000 		.word	link2
+ 1707 0388 00000000 		.word	moment2
+ 1708 038c 00000000 		.word	link1
+ 1709 0390 00000000 		.word	moment1
+ 1710 0394 00000000 		.word	link4
+ 1711 0398 00000000 		.word	moment4
+ 1712 039c 00000000 		.word	pitch_motor
+ 1713 03a0 0080A644 		.word	1151762432
+ 1714 03a4 00000000 		.word	motor_rawtemp
+ 1715 03a8 00988045 		.word	1166055424
+ 1716 03ac 00000000 		.word	steering_motor_2
+ 1717 03b0 00000000 		.word	steering_motor_5
+ 1718 03b4 00000039 		.word	956301312
+ 1719 03b8 0000B443 		.word	1135869952
+ 1720 03bc 00000000 		.word	motor_test_180
+ 1721 03c0 DB0F49C0 		.word	-1068953637
+ 1722 03c4 00000000 		.word	temp
+ 1723 03c8 00000000 		.word	hc05_last_time
+ 1724 03cc 00000000 		.word	gimbal_cmd_recv
+ 1725 03d0 00000000 		.word	gimbal_sub
+ 1726 03d4 00000000 		.word	yaw_motor
+ 1727 03d8 00000000 		.word	steering_motor_1
+ 1728 03dc 00000000 		.word	gimbal_feedback_data
+ 1729 03e0 00000000 		.word	gimba_IMU_data
+ 1730 03e4 00000000 		.word	gimbal_pub
+ 1731 03e8 00000000 		.word	hc05_interval
+ 1732 03ec 00000000 		.word	T2
+ 1733 03f0 00000000 		.word	T3
+ 1734              		.cfi_endproc
+ 1735              	.LFE415:
+ 1737              		.global	moment4
+ 1738              		.section	.bss.moment4,"aw",%nobits
+ 1739              		.align	2
+ 1742              	moment4:
+ 1743 0000 00000000 		.space	4
+ 1744              		.global	moment3
+ 1745              		.section	.bss.moment3,"aw",%nobits
+ 1746              		.align	2
+ 1749              	moment3:
+ 1750 0000 00000000 		.space	4
+ 1751              		.global	moment2
+ 1752              		.section	.bss.moment2,"aw",%nobits
+ 1753              		.align	2
+ 1756              	moment2:
+ 1757 0000 00000000 		.space	4
+ 1758              		.global	moment1
+ 1759              		.section	.bss.moment1,"aw",%nobits
+ 1760              		.align	2
+ 1763              	moment1:
+ 1764 0000 00000000 		.space	4
+ 1765              		.global	T4
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 44
+
+
+ 1766              		.section	.bss.T4,"aw",%nobits
+ 1767              		.align	2
+ 1770              	T4:
+ 1771 0000 00000000 		.space	64
+ 1771      00000000 
+ 1771      00000000 
+ 1771      00000000 
+ 1771      00000000 
+ 1772              		.global	T3
+ 1773              		.section	.bss.T3,"aw",%nobits
+ 1774              		.align	2
+ 1777              	T3:
+ 1778 0000 00000000 		.space	64
+ 1778      00000000 
+ 1778      00000000 
+ 1778      00000000 
+ 1778      00000000 
+ 1779              		.global	T2
+ 1780              		.section	.bss.T2,"aw",%nobits
+ 1781              		.align	2
+ 1784              	T2:
+ 1785 0000 00000000 		.space	64
+ 1785      00000000 
+ 1785      00000000 
+ 1785      00000000 
+ 1785      00000000 
+ 1786              		.global	T1
+ 1787              		.section	.bss.T1,"aw",%nobits
+ 1788              		.align	2
+ 1791              	T1:
+ 1792 0000 00000000 		.space	64
+ 1792      00000000 
+ 1792      00000000 
+ 1792      00000000 
+ 1792      00000000 
+ 1793              		.global	link4
+ 1794              		.section	.data.link4,"aw"
+ 1795              		.align	2
+ 1798              	link4:
+ 1799 0000 9A99193F 		.word	1058642330
+ 1800 0004 295C8F3D 		.word	1032805417
+ 1801 0008 0AD7233D 		.word	1025758986
+ 1802              		.global	link3
+ 1803              		.section	.data.link3,"aw"
+ 1804              		.align	2
+ 1807              	link3:
+ 1808 0000 9A99193F 		.word	1058642330
+ 1809 0004 0AD7A33D 		.word	1034147594
+ 1810 0008 CDCC4C3D 		.word	1028443341
+ 1811              		.global	link2
+ 1812              		.section	.data.link2,"aw"
+ 1813              		.align	2
+ 1816              	link2:
+ 1817 0000 CDCC4C3F 		.word	1061997773
+ 1818 0004 0AD7A33D 		.word	1034147594
+ 1819 0008 CDCC4C3D 		.word	1028443341
+ 1820              		.global	link1
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 45
+
+
+ 1821              		.section	.data.link1,"aw"
+ 1822              		.align	2
+ 1825              	link1:
+ 1826 0000 0000803F 		.word	1065353216
+ 1827 0004 0AD7233E 		.word	1042536202
+ 1828 0008 8FC2F53D 		.word	1039516303
+ 1829              		.global	dh4
+ 1830              		.section	.data.dh4,"aw"
+ 1831              		.align	2
+ 1834              	dh4:
+ 1835 0000 00000000 		.word	0
+ 1836 0004 00000000 		.word	0
+ 1837 0008 00000000 		.word	0
+ 1838 000c DB0FC93F 		.word	1070141403
+ 1839              		.global	dh3
+ 1840              		.section	.data.dh3,"aw"
+ 1841              		.align	2
+ 1844              	dh3:
+ 1845 0000 DB0FC9BF 		.word	-1077342245
+ 1846 0004 00000000 		.word	0
+ 1847 0008 00000000 		.word	0
+ 1848 000c DB0FC9BF 		.word	-1077342245
+ 1849              		.global	dh2
+ 1850              		.section	.data.dh2,"aw"
+ 1851              		.align	2
+ 1854              	dh2:
+ 1855 0000 00000000 		.word	0
+ 1856 0004 0AD7A3BC 		.word	-1130113270
+ 1857 0008 0AD7233E 		.word	1042536202
+ 1858 000c 00000000 		.word	0
+ 1859              		.global	dh1
+ 1860              		.section	.data.dh1,"aw"
+ 1861              		.align	2
+ 1864              	dh1:
+ 1865 0000 00000000 		.word	0
+ 1866 0004 CDCC4C3D 		.word	1028443341
+ 1867 0008 00000000 		.word	0
+ 1868 000c DB0FC93F 		.word	1070141403
+ 1869              		.section	.data.gravity_vector,"aw"
+ 1870              		.align	2
+ 1873              	gravity_vector:
+ 1874 0000 00000000 		.word	0
+ 1875 0004 00000000 		.word	0
+ 1876 0008 C3F51CC1 		.word	-1055066685
+ 1877              		.section	.bss.angle_test,"aw",%nobits
+ 1878              		.align	2
+ 1881              	angle_test:
+ 1882 0000 00000000 		.space	4
+ 1883              		.section	.bss.offset_angle,"aw",%nobits
+ 1884              		.align	2
+ 1887              	offset_angle:
+ 1888 0000 00000000 		.space	4
+ 1889              		.section	.bss.theta_offset_t,"aw",%nobits
+ 1890              		.align	2
+ 1893              	theta_offset_t:
+ 1894 0000 00000000 		.space	24
+ 1894      00000000 
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 46
+
+
+ 1894      00000000 
+ 1894      00000000 
+ 1894      00000000 
+ 1895              		.section	.data.kg_f,"aw"
+ 1896              		.align	2
+ 1899              	kg_f:
+ 1900 0000 00401C46 		.word	1176256512
+ 1901 0004 00000000 		.word	0
+ 1902 0008 00000000 		.word	0
+ 1903 000c 00000000 		.word	0
+ 1904 0010 000080BE 		.word	-1098907648
+ 1905 0014 00000000 		.word	0
+ 1906              		.global	angle_t
+ 1907              		.section	.bss.angle_t,"aw",%nobits
+ 1908              		.align	2
+ 1911              	angle_t:
+ 1912 0000 00000000 		.space	24
+ 1912      00000000 
+ 1912      00000000 
+ 1912      00000000 
+ 1912      00000000 
+ 1913              		.global	gravity_comp_data
+ 1914              		.section	.bss.gravity_comp_data,"aw",%nobits
+ 1915              		.align	2
+ 1918              	gravity_comp_data:
+ 1919 0000 00000000 		.space	24
+ 1919      00000000 
+ 1919      00000000 
+ 1919      00000000 
+ 1919      00000000 
+ 1920              		.section	.bss.motor_test_180,"aw",%nobits
+ 1921              		.align	2
+ 1924              	motor_test_180:
+ 1925 0000 00000000 		.space	28
+ 1925      00000000 
+ 1925      00000000 
+ 1925      00000000 
+ 1925      00000000 
+ 1926              		.global	temp
+ 1927              		.section	.bss.temp,"aw",%nobits
+ 1928              		.align	2
+ 1931              	temp:
+ 1932 0000 00000000 		.space	30
+ 1932      00000000 
+ 1932      00000000 
+ 1932      00000000 
+ 1932      00000000 
+ 1933              		.global	motor_rawtemp
+ 1934              		.section	.bss.motor_rawtemp,"aw",%nobits
+ 1935              		.align	2
+ 1938              	motor_rawtemp:
+ 1939 0000 00000000 		.space	14
+ 1939      00000000 
+ 1939      00000000 
+ 1939      0000
+ 1940              		.section	.bss.steering_motor_5,"aw",%nobits
+ 1941              		.align	2
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 47
+
+
+ 1944              	steering_motor_5:
+ 1945 0000 00000000 		.space	4
+ 1946              		.section	.bss.steering_motor_4,"aw",%nobits
+ 1947              		.align	2
+ 1950              	steering_motor_4:
+ 1951 0000 00000000 		.space	4
+ 1952              		.section	.bss.steering_motor_2,"aw",%nobits
+ 1953              		.align	2
+ 1956              	steering_motor_2:
+ 1957 0000 00000000 		.space	4
+ 1958              		.section	.bss.steering_motor_1,"aw",%nobits
+ 1959              		.align	2
+ 1962              	steering_motor_1:
+ 1963 0000 00000000 		.space	4
+ 1964              		.section	.bss.gimbal_cmd_recv,"aw",%nobits
+ 1965              		.align	2
+ 1968              	gimbal_cmd_recv:
+ 1969 0000 00000000 		.space	13
+ 1969      00000000 
+ 1969      00000000 
+ 1969      00
+ 1970              		.section	.bss.gimbal_feedback_data,"aw",%nobits
+ 1971              		.align	2
+ 1974              	gimbal_feedback_data:
+ 1975 0000 00000000 		.space	40
+ 1975      00000000 
+ 1975      00000000 
+ 1975      00000000 
+ 1975      00000000 
+ 1976              		.section	.bss.gimbal_sub,"aw",%nobits
+ 1977              		.align	2
+ 1980              	gimbal_sub:
+ 1981 0000 00000000 		.space	4
+ 1982              		.section	.bss.gimbal_pub,"aw",%nobits
+ 1983              		.align	2
+ 1986              	gimbal_pub:
+ 1987 0000 00000000 		.space	4
+ 1988              		.section	.bss.hc05_msg,"aw",%nobits
+ 1989              		.align	2
+ 1992              	hc05_msg:
+ 1993 0000 00000000 		.space	4
+ 1994              		.section	.bss.yaw_motor,"aw",%nobits
+ 1995              		.align	2
+ 1998              	yaw_motor:
+ 1999 0000 00000000 		.space	4
+ 2000              		.section	.bss.pitch_motor,"aw",%nobits
+ 2001              		.align	2
+ 2004              	pitch_motor:
+ 2005 0000 00000000 		.space	4
+ 2006              		.section	.bss.gimba_IMU_data,"aw",%nobits
+ 2007              		.align	2
+ 2010              	gimba_IMU_data:
+ 2011 0000 00000000 		.space	4
+ 2012              		.section	.bss.hc05_interval,"aw",%nobits
+ 2013              		.align	2
+ 2016              	hc05_interval:
+ 2017 0000 00000000 		.space	4
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 48
+
+
+ 2018              		.section	.bss.hc05_last_time,"aw",%nobits
+ 2019              		.align	2
+ 2022              	hc05_last_time:
+ 2023 0000 00000000 		.space	4
+ 2024              		.text
+ 2025              	.Letext0:
+ 2026              		.file 2 "application/gimbal/gimbal.h"
+ 2027              		.file 3 "C:/msys64/mingw64/arm-none-eabi/include/machine/_default_types.h"
+ 2028              		.file 4 "C:/msys64/mingw64/arm-none-eabi/include/sys/_stdint.h"
+ 2029              		.file 5 "Drivers/CMSIS/Device/ST/STM32H7xx/Include/stm32h723xx.h"
+ 2030              		.file 6 "Drivers/CMSIS/Device/ST/STM32H7xx/Include/stm32h7xx.h"
+ 2031              		.file 7 "Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_def.h"
+ 2032              		.file 8 "Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_dma.h"
+ 2033              		.file 9 "Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_fdcan.h"
+ 2034              		.file 10 "Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_uart.h"
+ 2035              		.file 11 "modules/imu/ins_task.h"
+ 2036              		.file 12 "application/robot_def.h"
+ 2037              		.file 13 "Core/Inc/fdcan.h"
+ 2038              		.file 14 "bsp/can/bsp_can.h"
+ 2039              		.file 15 "modules/algorithm/controller.h"
+ 2040              		.file 16 "modules/motor/motor_def.h"
+ 2041              		.file 17 "modules/daemon/daemon.h"
+ 2042              		.file 18 "modules/motor/DJImotor/dji_motor.h"
+ 2043              		.file 19 "modules/message_center/message_center.h"
+ 2044              		.file 20 "Core/Inc/usart.h"
+ 2045              		.file 21 "modules/bluetooth/hc05.h"
+ 2046              		.file 22 "modules/motor/DMmotor/dmmotor.h"
+ 2047              		.file 23 "Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal.h"
+ 2048              		.file 24 "C:/msys64/mingw64/arm-none-eabi/include/math.h"
+ 2049              		.file 25 "<built-in>"
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 49
+
+
+DEFINED SYMBOLS
+                            *ABS*:00000000 gimbal.c
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:20     .text.float_to_uint:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:25     .text.float_to_uint:00000000 float_to_uint
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:66     .text.uint_to_float:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:71     .text.uint_to_float:00000000 uint_to_float
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:110    .text.DH_Transform:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:116    .text.DH_Transform:00000000 DH_Transform
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:283    .text.DH_Transform:000000cc $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:288    .text.calculate_gravity_moment:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:294    .text.calculate_gravity_moment:00000000 calculate_gravity_moment
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:357    .text.calculate_gravity_moment:00000068 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:363    .text.angle_offset_change:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:369    .text.angle_offset_change:00000000 angle_offset_change
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:425    .text.angle_offset_change:00000040 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:430    .text.ecd_remap_to_center:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:436    .text.ecd_remap_to_center:00000000 ecd_remap_to_center
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:510    .text.ecd_remap_to_center:00000058 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:515    .text.get_djmotor_ecd:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:521    .text.get_djmotor_ecd:00000000 get_djmotor_ecd
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:539    .text.get_dmmotor_ecd:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:545    .text.get_dmmotor_ecd:00000000 get_dmmotor_ecd
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:577    .text.get_dmmotor_ecd:0000001c $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:583    .text.convert_to_hex_and_store:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:589    .text.convert_to_hex_and_store:00000000 convert_to_hex_and_store
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:694    .text.convert_16bit_to_bytesarray:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:700    .text.convert_16bit_to_bytesarray:00000000 convert_16bit_to_bytesarray
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:766    .text.calculate_gravity_compensation:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:772    .text.calculate_gravity_compensation:00000000 calculate_gravity_compensation
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:862    .text.calculate_gravity_compensation:00000058 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1918   .bss.gravity_comp_data:00000000 gravity_comp_data
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1887   .bss.offset_angle:00000000 offset_angle
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:868    .rodata.GimbalInit.str1.4:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:875    .text.GimbalInit:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:881    .text.GimbalInit:00000000 GimbalInit
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1190   .text.GimbalInit:00000250 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1992   .bss.hc05_msg:00000000 hc05_msg
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:2010   .bss.gimba_IMU_data:00000000 gimba_IMU_data
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1962   .bss.steering_motor_1:00000000 steering_motor_1
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1956   .bss.steering_motor_2:00000000 steering_motor_2
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1950   .bss.steering_motor_4:00000000 steering_motor_4
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1944   .bss.steering_motor_5:00000000 steering_motor_5
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1998   .bss.yaw_motor:00000000 yaw_motor
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:2004   .bss.pitch_motor:00000000 pitch_motor
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1986   .bss.gimbal_pub:00000000 gimbal_pub
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1980   .bss.gimbal_sub:00000000 gimbal_sub
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1226   .text.GimbalTask:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1232   .text.GimbalTask:00000000 GimbalTask
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1685   .text.GimbalTask:00000330 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1911   .bss.angle_t:00000000 angle_t
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1881   .bss.angle_test:00000000 angle_test
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1893   .bss.theta_offset_t:00000000 theta_offset_t
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1899   .data.kg_f:00000000 kg_f
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1864   .data.dh1:00000000 dh1
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1854   .data.dh2:00000000 dh2
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1834   .data.dh4:00000000 dh4
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1791   .bss.T1:00000000 T1
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 50
+
+
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1844   .data.dh3:00000000 dh3
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1770   .bss.T4:00000000 T4
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1873   .data.gravity_vector:00000000 gravity_vector
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1807   .data.link3:00000000 link3
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1749   .bss.moment3:00000000 moment3
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1816   .data.link2:00000000 link2
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1756   .bss.moment2:00000000 moment2
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1825   .data.link1:00000000 link1
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1763   .bss.moment1:00000000 moment1
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1798   .data.link4:00000000 link4
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1742   .bss.moment4:00000000 moment4
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1938   .bss.motor_rawtemp:00000000 motor_rawtemp
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1924   .bss.motor_test_180:00000000 motor_test_180
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1931   .bss.temp:00000000 temp
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:2022   .bss.hc05_last_time:00000000 hc05_last_time
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1968   .bss.gimbal_cmd_recv:00000000 gimbal_cmd_recv
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1974   .bss.gimbal_feedback_data:00000000 gimbal_feedback_data
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:2016   .bss.hc05_interval:00000000 hc05_interval
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1784   .bss.T2:00000000 T2
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1777   .bss.T3:00000000 T3
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1739   .bss.moment4:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1746   .bss.moment3:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1753   .bss.moment2:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1760   .bss.moment1:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1767   .bss.T4:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1774   .bss.T3:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1781   .bss.T2:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1788   .bss.T1:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1795   .data.link4:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1804   .data.link3:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1813   .data.link2:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1822   .data.link1:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1831   .data.dh4:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1841   .data.dh3:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1851   .data.dh2:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1861   .data.dh1:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1870   .data.gravity_vector:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1878   .bss.angle_test:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1884   .bss.offset_angle:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1890   .bss.theta_offset_t:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1896   .data.kg_f:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1908   .bss.angle_t:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1915   .bss.gravity_comp_data:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1921   .bss.motor_test_180:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1928   .bss.temp:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1935   .bss.motor_rawtemp:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1941   .bss.steering_motor_5:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1947   .bss.steering_motor_4:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1953   .bss.steering_motor_2:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1959   .bss.steering_motor_1:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1965   .bss.gimbal_cmd_recv:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1971   .bss.gimbal_feedback_data:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1977   .bss.gimbal_sub:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1983   .bss.gimbal_pub:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1989   .bss.hc05_msg:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:1995   .bss.yaw_motor:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:2001   .bss.pitch_motor:00000000 $d
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s 			page 51
+
+
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:2007   .bss.gimba_IMU_data:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:2013   .bss.hc05_interval:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccACNnoV.s:2019   .bss.hc05_last_time:00000000 $d
+
+UNDEFINED SYMBOLS
+cos
+sin
+cosf
+HC05Init
+INS_Init
+memset
+DMMotorInit
+DJIMotorInit
+PubRegister
+SubRegister
+huart10
+hfdcan1
+hfdcan2
+HAL_GetTick
+SubGetMessage
+DJIMotorEnable
+DMMotorEnable
+DJIMotorSetRef
+PubPushMessage
+HC05_SendData

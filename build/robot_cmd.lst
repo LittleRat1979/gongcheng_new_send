@@ -1,0 +1,1253 @@
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s 			page 1
+
+
+   1              		.cpu cortex-m7
+   2              		.arch armv7e-m
+   3              		.fpu fpv5-d16
+   4              		.eabi_attribute 28, 1
+   5              		.eabi_attribute 20, 1
+   6              		.eabi_attribute 21, 1
+   7              		.eabi_attribute 23, 3
+   8              		.eabi_attribute 24, 1
+   9              		.eabi_attribute 25, 1
+  10              		.eabi_attribute 26, 1
+  11              		.eabi_attribute 30, 1
+  12              		.eabi_attribute 34, 1
+  13              		.eabi_attribute 18, 4
+  14              		.file	"robot_cmd.c"
+  15              		.text
+  16              	.Ltext0:
+  17              		.cfi_sections	.debug_frame
+  18              		.file 1 "application/cmd/robot_cmd.c"
+  19              		.section	.text.syncWithVisionSystem,"ax",%progbits
+  20              		.align	1
+  21              		.global	syncWithVisionSystem
+  22              		.syntax unified
+  23              		.thumb
+  24              		.thumb_func
+  26              	syncWithVisionSystem:
+  27              	.LFB397:
+   1:application/cmd/robot_cmd.c **** // app
+   2:application/cmd/robot_cmd.c **** #include "robot_def.h"
+   3:application/cmd/robot_cmd.c **** #include "robot_cmd.h"
+   4:application/cmd/robot_cmd.c **** // module
+   5:application/cmd/robot_cmd.c **** #include "remote_control.h"
+   6:application/cmd/robot_cmd.c **** #include "ins_task.h"
+   7:application/cmd/robot_cmd.c **** #include "master_process.h"
+   8:application/cmd/robot_cmd.c **** #include "message_center.h"
+   9:application/cmd/robot_cmd.c **** #include "general_def.h"
+  10:application/cmd/robot_cmd.c **** #include "dji_motor.h"
+  11:application/cmd/robot_cmd.c **** #include "buffer.h"
+  12:application/cmd/robot_cmd.c **** #include "HC05.h"
+  13:application/cmd/robot_cmd.c **** // bsp
+  14:application/cmd/robot_cmd.c **** #include "bsp_dwt.h"
+  15:application/cmd/robot_cmd.c **** #include "bsp_log.h"
+  16:application/cmd/robot_cmd.c **** 
+  17:application/cmd/robot_cmd.c **** // 私有宏,自动将编码器转换成角度值
+  18:application/cmd/robot_cmd.c **** // @todo 8191转换成360的精度太低,会损失精度
+  19:application/cmd/robot_cmd.c **** #define YAW_ALIGN_ANGLE (YAW_CHASSIS_ALIGN_ECD * ECD_ANGLE_COEF_DJI) // 对齐时的角度,0-360
+  20:application/cmd/robot_cmd.c **** #define PTICH_HORIZON_ANGLE (PITCH_HORIZON_ECD * ECD_ANGLE_COEF_DJI) // pitch水平时电机的角�
+  21:application/cmd/robot_cmd.c **** 
+  22:application/cmd/robot_cmd.c **** /* cmd应用包含的模块实例指针和交互信息存储*/
+  23:application/cmd/robot_cmd.c **** #ifdef GIMBAL_BOARD // 对双板的兼容,条件编译
+  24:application/cmd/robot_cmd.c **** #include "can_comm.h"
+  25:application/cmd/robot_cmd.c **** static CANCommInstance *cmd_can_comm; // 双板通信
+  26:application/cmd/robot_cmd.c **** #endif
+  27:application/cmd/robot_cmd.c **** #ifdef ONE_BOARD
+  28:application/cmd/robot_cmd.c **** static Publisher_t *chassis_cmd_pub;   // 底盘控制消息发布者
+  29:application/cmd/robot_cmd.c **** static Subscriber_t *chassis_feed_sub; // 底盘反馈信息订阅者
+  30:application/cmd/robot_cmd.c **** #endif                                 // ONE_BOARD
+  31:application/cmd/robot_cmd.c **** 
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s 			page 2
+
+
+  32:application/cmd/robot_cmd.c **** static Chassis_Ctrl_Cmd_s chassis_cmd_send;      // 发送给底盘应用的信息,包括控制信�
+  33:application/cmd/robot_cmd.c **** static Chassis_Upload_Data_s chassis_fetch_data; // 从底盘应用接收的反馈信息信息,底�
+  34:application/cmd/robot_cmd.c **** 
+  35:application/cmd/robot_cmd.c **** static RC_ctrl_t *rc_data;              // 遥控器数据,初始化时返回
+  36:application/cmd/robot_cmd.c **** static Vision_Recv_s *vision_recv_data; // 视觉接收数据指针,初始化时返回
+  37:application/cmd/robot_cmd.c **** static Vision_Send_s vision_send_data;  // 视觉发送数据
+  38:application/cmd/robot_cmd.c **** static Nav_Recv_s *nav_recv_data;
+  39:application/cmd/robot_cmd.c **** 
+  40:application/cmd/robot_cmd.c **** 
+  41:application/cmd/robot_cmd.c **** static Publisher_t *gimbal_cmd_pub;            // 云台控制消息发布者
+  42:application/cmd/robot_cmd.c **** static Subscriber_t *gimbal_feed_sub;          // 云台反馈信息订阅者
+  43:application/cmd/robot_cmd.c **** static Gimbal_Ctrl_Cmd_s gimbal_cmd_send;      // 传递给云台的控制信息
+  44:application/cmd/robot_cmd.c **** static Gimbal_Upload_Data_s gimbal_fetch_data; // 从云台获取的反馈信息
+  45:application/cmd/robot_cmd.c **** 
+  46:application/cmd/robot_cmd.c **** static Publisher_t *shoot_cmd_pub;           // 发射控制消息发布者
+  47:application/cmd/robot_cmd.c **** static Subscriber_t *shoot_feed_sub;         // 发射反馈信息订阅者
+  48:application/cmd/robot_cmd.c **** static Shoot_Ctrl_Cmd_s shoot_cmd_send;      // 传递给发射的控制信息
+  49:application/cmd/robot_cmd.c **** static Shoot_Upload_Data_s shoot_fetch_data; // 从发射获取的反馈信息
+  50:application/cmd/robot_cmd.c **** static buf_t *buffer_yaw, *buffer_pitch, *buffer_delay_yaw; 
+  51:application/cmd/robot_cmd.c **** static Robot_Status_e robot_state; // 机器人整体工作状态
+  52:application/cmd/robot_cmd.c **** static uint8_t flag=1;
+  53:application/cmd/robot_cmd.c **** static float aligned_total_yaw, aligned_total_pitch, delayed_total_yaw;
+  54:application/cmd/robot_cmd.c **** 
+  55:application/cmd/robot_cmd.c **** // static uint8_t temp[24];
+  56:application/cmd/robot_cmd.c **** 
+  57:application/cmd/robot_cmd.c **** 
+  58:application/cmd/robot_cmd.c **** 
+  59:application/cmd/robot_cmd.c **** void syncWithVisionSystem()
+  60:application/cmd/robot_cmd.c **** {
+  28              		.loc 1 60 1 view -0
+  29              		.cfi_startproc
+  30              		@ args = 0, pretend = 0, frame = 0
+  31              		@ frame_needed = 0, uses_anonymous_args = 0
+  32              		@ link register save eliminated.
+  61:application/cmd/robot_cmd.c ****     // aligned_total_yaw = BUFUpdata(buffer_yaw, gimbal_fetch_data.gimbal_imu_data.YawTotalAngle, 1
+  62:application/cmd/robot_cmd.c ****     // aligned_total_pitch = BUFUpdata(buffer_pitch, gimbal_fetch_data.gimbal_imu_data.Roll, 1);
+  63:application/cmd/robot_cmd.c **** }
+  33              		.loc 1 63 1 view .LVU1
+  34 0000 7047     		bx	lr
+  35              		.cfi_endproc
+  36              	.LFE397:
+  38              		.section	.text.CalcOffsetAngle,"ax",%progbits
+  39              		.align	1
+  40              		.syntax unified
+  41              		.thumb
+  42              		.thumb_func
+  44              	CalcOffsetAngle:
+  45              	.LFB399:
+  64:application/cmd/robot_cmd.c **** 
+  65:application/cmd/robot_cmd.c **** void RobotCMDInit()
+  66:application/cmd/robot_cmd.c **** {
+  67:application/cmd/robot_cmd.c ****      rc_data = RemoteControlInit(&huart5); // 修改为对应串口,注意如果是自研板dbus协
+  68:application/cmd/robot_cmd.c ****     
+  69:application/cmd/robot_cmd.c ****     // nav_recv_data = NavInit(&huart9);
+  70:application/cmd/robot_cmd.c ****     vision_recv_data = VisionInit(&huart9, syncWithVisionSystem); // 视觉通信串口
+  71:application/cmd/robot_cmd.c **** 
+  72:application/cmd/robot_cmd.c ****     buffer_yaw = BUFRegister();
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s 			page 3
+
+
+  73:application/cmd/robot_cmd.c ****     buffer_pitch = BUFRegister();
+  74:application/cmd/robot_cmd.c ****     buffer_delay_yaw = BUFRegister();
+  75:application/cmd/robot_cmd.c ****     gimbal_cmd_pub = PubRegister("gimbal_cmd", sizeof(Gimbal_Ctrl_Cmd_s));
+  76:application/cmd/robot_cmd.c ****     gimbal_feed_sub = SubRegister("gimbal_feed", sizeof(Gimbal_Upload_Data_s));
+  77:application/cmd/robot_cmd.c ****     shoot_cmd_pub = PubRegister("shoot_cmd", sizeof(Shoot_Ctrl_Cmd_s));
+  78:application/cmd/robot_cmd.c ****     shoot_feed_sub = SubRegister("shoot_feed", sizeof(Shoot_Upload_Data_s));
+  79:application/cmd/robot_cmd.c **** 
+  80:application/cmd/robot_cmd.c **** #ifdef ONE_BOARD // 双板兼容
+  81:application/cmd/robot_cmd.c ****     chassis_cmd_pub = PubRegister("chassis_cmd", sizeof(Chassis_Ctrl_Cmd_s));
+  82:application/cmd/robot_cmd.c ****     chassis_feed_sub = SubRegister("chassis_feed", sizeof(Chassis_Upload_Data_s));
+  83:application/cmd/robot_cmd.c **** #endif // ONE_BOARD
+  84:application/cmd/robot_cmd.c **** #ifdef GIMBAL_BOARD
+  85:application/cmd/robot_cmd.c ****     CANComm_Init_Config_s comm_conf = {
+  86:application/cmd/robot_cmd.c ****         .can_config = {
+  87:application/cmd/robot_cmd.c ****             .can_handle = &hcan1,
+  88:application/cmd/robot_cmd.c ****             .tx_id = 0x312,
+  89:application/cmd/robot_cmd.c ****             .rx_id = 0x311,
+  90:application/cmd/robot_cmd.c ****         },
+  91:application/cmd/robot_cmd.c ****         .recv_data_len = sizeof(Chassis_Upload_Data_s),
+  92:application/cmd/robot_cmd.c ****         .send_data_len = sizeof(Chassis_Ctrl_Cmd_s),
+  93:application/cmd/robot_cmd.c ****     };
+  94:application/cmd/robot_cmd.c ****     cmd_can_comm = CANCommInit(&comm_conf);
+  95:application/cmd/robot_cmd.c **** #endif // GIMBAL_BOARD
+  96:application/cmd/robot_cmd.c ****     gimbal_cmd_send.pitch = 0;
+  97:application/cmd/robot_cmd.c **** 
+  98:application/cmd/robot_cmd.c ****     robot_state = ROBOT_READY; // 启动时机器人进入工作模式,后续加入所有应用初�
+  99:application/cmd/robot_cmd.c ****     shoot_cmd_send.shoot_rate = 4;
+ 100:application/cmd/robot_cmd.c **** }
+ 101:application/cmd/robot_cmd.c **** 
+ 102:application/cmd/robot_cmd.c **** /**
+ 103:application/cmd/robot_cmd.c ****  * @brief 根据gimbal app传回的当前电机角度计算和零位的误差
+ 104:application/cmd/robot_cmd.c ****  *        单圈绝对角度的范围是0~360,说明文档中有图示
+ 105:application/cmd/robot_cmd.c ****  *
+ 106:application/cmd/robot_cmd.c ****  */
+ 107:application/cmd/robot_cmd.c **** static void CalcOffsetAngle()
+ 108:application/cmd/robot_cmd.c **** {
+  46              		.loc 1 108 1 view -0
+  47              		.cfi_startproc
+  48              		@ args = 0, pretend = 0, frame = 0
+  49              		@ frame_needed = 0, uses_anonymous_args = 0
+  50              		@ link register save eliminated.
+ 109:application/cmd/robot_cmd.c ****     // 别名angle提高可读性,不然太长了不好看,虽然基本不会动这个函数
+ 110:application/cmd/robot_cmd.c ****     static float angle;
+  51              		.loc 1 110 5 view .LVU3
+ 111:application/cmd/robot_cmd.c ****     angle = chassis_fetch_data.yaw_motor_single_round_angle; // 从云台获取的当前yaw电机�
+  52              		.loc 1 111 5 view .LVU4
+  53              		.loc 1 111 31 is_stmt 0 view .LVU5
+  54 0000 024B     		ldr	r3, .L3
+  55 0002 1A68     		ldr	r2, [r3]	@ float
+  56              		.loc 1 111 11 view .LVU6
+  57 0004 024B     		ldr	r3, .L3+4
+  58 0006 1A60     		str	r2, [r3]	@ float
+ 112:application/cmd/robot_cmd.c **** #if YAW_ECD_GREATER_THAN_4096                               // 如果大于180度
+ 113:application/cmd/robot_cmd.c ****     //chassis_cmd_send.offset_angle = angle - YAW_ALIGN_ANGLE;
+ 114:application/cmd/robot_cmd.c ****     //chassis_cmd_send.offset_angle = chassis_cmd_send.offset_angle < 180 ? chassis_cmd_send.offset
+ 115:application/cmd/robot_cmd.c ****     //chassis_cmd_send.offset_angle = chassis_cmd_send.offset_angle > -180 ? chassis_cmd_send.offse
+ 116:application/cmd/robot_cmd.c ****     // if (angle > YAW_ALIGN_ANGLE && angle <= 180.0f + YAW_ALIGN_ANGLE)
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s 			page 4
+
+
+ 117:application/cmd/robot_cmd.c ****     //     chassis_cmd_send.offset_angle = angle - YAW_ALIGN_ANGLE;
+ 118:application/cmd/robot_cmd.c ****     // else if (angle > 180.0f + YAW_ALIGN_ANGLE)
+ 119:application/cmd/robot_cmd.c ****     //     chassis_cmd_send.offset_angle = angle - YAW_ALIGN_ANGLE - 360.0f;
+ 120:application/cmd/robot_cmd.c ****     // else
+ 121:application/cmd/robot_cmd.c ****     //     chassis_cmd_send.offset_angle = angle - YAW_ALIGN_ANGLE;
+ 122:application/cmd/robot_cmd.c **** #else // 小于180度
+ 123:application/cmd/robot_cmd.c ****     if (angle > YAW_ALIGN_ANGLE)
+ 124:application/cmd/robot_cmd.c ****         chassis_cmd_send.offset_angle = angle - YAW_ALIGN_ANGLE;
+ 125:application/cmd/robot_cmd.c ****     else if (angle <= YAW_ALIGN_ANGLE && angle >= YAW_ALIGN_ANGLE - 180.0f)
+ 126:application/cmd/robot_cmd.c ****         chassis_cmd_send.offset_angle = angle - YAW_ALIGN_ANGLE;
+ 127:application/cmd/robot_cmd.c ****     else
+ 128:application/cmd/robot_cmd.c ****         chassis_cmd_send.offset_angle = angle - YAW_ALIGN_ANGLE + 360.0f;
+ 129:application/cmd/robot_cmd.c **** #endif
+ 130:application/cmd/robot_cmd.c **** }
+  59              		.loc 1 130 1 view .LVU7
+  60 0008 7047     		bx	lr
+  61              	.L4:
+  62 000a 00BF     		.align	2
+  63              	.L3:
+  64 000c 00000000 		.word	chassis_fetch_data
+  65 0010 00000000 		.word	angle.0
+  66              		.cfi_endproc
+  67              	.LFE399:
+  69              		.section	.text.RemoteControlSet,"ax",%progbits
+  70              		.align	1
+  71              		.syntax unified
+  72              		.thumb
+  73              		.thumb_func
+  75              	RemoteControlSet:
+  76              	.LFB400:
+ 131:application/cmd/robot_cmd.c **** 
+ 132:application/cmd/robot_cmd.c **** /**
+ 133:application/cmd/robot_cmd.c ****  * @brief 控制输入为遥控器(调试时)的模式和控制量设置
+ 134:application/cmd/robot_cmd.c ****  *
+ 135:application/cmd/robot_cmd.c ****  */
+ 136:application/cmd/robot_cmd.c **** static void RemoteControlSet()
+ 137:application/cmd/robot_cmd.c **** {
+  77              		.loc 1 137 1 is_stmt 1 view -0
+  78              		.cfi_startproc
+  79              		@ args = 0, pretend = 0, frame = 0
+  80              		@ frame_needed = 0, uses_anonymous_args = 0
+  81              		@ link register save eliminated.
+ 138:application/cmd/robot_cmd.c **** 
+ 139:application/cmd/robot_cmd.c ****     if (switch_is_mid(rc_data[TEMP].rc.switch_right)) // 左侧开关状态[中],底盘跟随云台
+  82              		.loc 1 139 5 view .LVU9
+  83              		.loc 1 139 9 is_stmt 0 view .LVU10
+  84 0000 204B     		ldr	r3, .L11
+  85 0002 1B68     		ldr	r3, [r3]
+  86 0004 DA7A     		ldrb	r2, [r3, #11]	@ zero_extendqisi2
+  87              		.loc 1 139 8 view .LVU11
+  88 0006 032A     		cmp	r2, #3
+  89 0008 0AD0     		beq	.L9
+ 140:application/cmd/robot_cmd.c ****     {
+ 141:application/cmd/robot_cmd.c ****         chassis_cmd_send.chassis_mode = CHASSIS_FOLLOW_GIMBAL_YAW;
+ 142:application/cmd/robot_cmd.c ****         gimbal_cmd_send.gimbal_mode = GIMBAL_GYRO_MODE;
+ 143:application/cmd/robot_cmd.c ****     }
+ 144:application/cmd/robot_cmd.c ****     else if (switch_is_down(rc_data[TEMP].rc.switch_right)) // 左侧开关状态[下],底盘和云
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s 			page 5
+
+
+  90              		.loc 1 144 10 is_stmt 1 view .LVU12
+  91              		.loc 1 144 13 is_stmt 0 view .LVU13
+  92 000a 022A     		cmp	r2, #2
+  93 000c 32D0     		beq	.L10
+ 145:application/cmd/robot_cmd.c ****     {
+ 146:application/cmd/robot_cmd.c ****         chassis_cmd_send.chassis_mode = CHASSIS_NO_FOLLOW;
+ 147:application/cmd/robot_cmd.c ****         gimbal_cmd_send.gimbal_mode = GIMBAL_FREE_MODE;
+ 148:application/cmd/robot_cmd.c ****     }
+ 149:application/cmd/robot_cmd.c ****     else if (switch_is_up(rc_data[TEMP].rc.switch_right)) // 左侧开关状态[上],小陀螺
+  94              		.loc 1 149 10 is_stmt 1 view .LVU14
+  95              		.loc 1 149 13 is_stmt 0 view .LVU15
+  96 000e 012A     		cmp	r2, #1
+  97 0010 0CD1     		bne	.L7
+ 150:application/cmd/robot_cmd.c ****     {
+ 151:application/cmd/robot_cmd.c ****         chassis_cmd_send.chassis_mode = CHASSIS_ROTATE;
+  98              		.loc 1 151 9 is_stmt 1 view .LVU16
+  99              		.loc 1 151 39 is_stmt 0 view .LVU17
+ 100 0012 1D4A     		ldr	r2, .L11+4
+ 101 0014 0121     		movs	r1, #1
+ 102 0016 1173     		strb	r1, [r2, #12]
+ 152:application/cmd/robot_cmd.c ****         gimbal_cmd_send.gimbal_mode = GIMBAL_GYRO_MODE;
+ 103              		.loc 1 152 9 is_stmt 1 view .LVU18
+ 104              		.loc 1 152 37 is_stmt 0 view .LVU19
+ 105 0018 1C4A     		ldr	r2, .L11+8
+ 106 001a 0221     		movs	r1, #2
+ 107 001c 1173     		strb	r1, [r2, #12]
+ 108 001e 05E0     		b	.L7
+ 109              	.L9:
+ 141:application/cmd/robot_cmd.c ****         gimbal_cmd_send.gimbal_mode = GIMBAL_GYRO_MODE;
+ 110              		.loc 1 141 9 is_stmt 1 view .LVU20
+ 141:application/cmd/robot_cmd.c ****         gimbal_cmd_send.gimbal_mode = GIMBAL_GYRO_MODE;
+ 111              		.loc 1 141 39 is_stmt 0 view .LVU21
+ 112 0020 194A     		ldr	r2, .L11+4
+ 113 0022 0321     		movs	r1, #3
+ 114 0024 1173     		strb	r1, [r2, #12]
+ 142:application/cmd/robot_cmd.c ****     }
+ 115              		.loc 1 142 9 is_stmt 1 view .LVU22
+ 142:application/cmd/robot_cmd.c ****     }
+ 116              		.loc 1 142 37 is_stmt 0 view .LVU23
+ 117 0026 194A     		ldr	r2, .L11+8
+ 118 0028 0221     		movs	r1, #2
+ 119 002a 1173     		strb	r1, [r2, #12]
+ 120              	.L7:
+ 153:application/cmd/robot_cmd.c ****     }
+ 154:application/cmd/robot_cmd.c **** 
+ 155:application/cmd/robot_cmd.c ****     chassis_cmd_send.vx = 10.0f * (float)rc_data[TEMP].rc.rocker_l_; // _水平方向
+ 121              		.loc 1 155 5 is_stmt 1 view .LVU24
+ 122              		.loc 1 155 58 is_stmt 0 view .LVU25
+ 123 002c B3F90020 		ldrsh	r2, [r3]
+ 124 0030 07EE902A 		vmov	s15, r2	@ int
+ 125              		.loc 1 155 35 view .LVU26
+ 126 0034 F8EEE77A 		vcvt.f32.s32	s15, s15
+ 127              		.loc 1 155 33 view .LVU27
+ 128 0038 B2EE047A 		vmov.f32	s14, #1.0e+1
+ 129 003c 67EE877A 		vmul.f32	s15, s15, s14
+ 130              		.loc 1 155 25 view .LVU28
+ 131 0040 114A     		ldr	r2, .L11+4
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s 			page 6
+
+
+ 132 0042 C2ED007A 		vstr.32	s15, [r2]
+ 156:application/cmd/robot_cmd.c ****     chassis_cmd_send.vy = 10.0f * (float)rc_data[TEMP].rc.rocker_l1; // 1数值方向
+ 133              		.loc 1 156 5 is_stmt 1 view .LVU29
+ 134              		.loc 1 156 58 is_stmt 0 view .LVU30
+ 135 0046 B3F90210 		ldrsh	r1, [r3, #2]
+ 136 004a 07EE901A 		vmov	s15, r1	@ int
+ 137              		.loc 1 156 35 view .LVU31
+ 138 004e F8EEE77A 		vcvt.f32.s32	s15, s15
+ 139              		.loc 1 156 33 view .LVU32
+ 140 0052 67EE877A 		vmul.f32	s15, s15, s14
+ 141              		.loc 1 156 25 view .LVU33
+ 142 0056 C2ED017A 		vstr.32	s15, [r2, #4]
+ 157:application/cmd/robot_cmd.c ****     chassis_cmd_send.rv = 5.0f * (float)rc_data[TEMP].rc.rocker_r_;//
+ 143              		.loc 1 157 5 is_stmt 1 view .LVU34
+ 144              		.loc 1 157 57 is_stmt 0 view .LVU35
+ 145 005a B3F90430 		ldrsh	r3, [r3, #4]
+ 146 005e 07EE903A 		vmov	s15, r3	@ int
+ 147              		.loc 1 157 34 view .LVU36
+ 148 0062 F8EEE77A 		vcvt.f32.s32	s15, s15
+ 149              		.loc 1 157 32 view .LVU37
+ 150 0066 B1EE047A 		vmov.f32	s14, #5.0e+0
+ 151 006a 67EE877A 		vmul.f32	s15, s15, s14
+ 152              		.loc 1 157 25 view .LVU38
+ 153 006e C2ED027A 		vstr.32	s15, [r2, #8]
+ 158:application/cmd/robot_cmd.c **** 
+ 159:application/cmd/robot_cmd.c **** 
+ 160:application/cmd/robot_cmd.c ****     /*
+ 161:application/cmd/robot_cmd.c ****     // 控制底盘和云台运行模式,云台待添加,云台是否始终使用IMU数据?
+ 162:application/cmd/robot_cmd.c ****     gimbal_cmd_send.gimbal_mode = GIMBAL_GYRO_MODE;
+ 163:application/cmd/robot_cmd.c ****     if (switch_is_down(rc_data[TEMP].rc.switch_left)) // 左侧开关状态[下],底盘和云台分
+ 164:application/cmd/robot_cmd.c ****     {
+ 165:application/cmd/robot_cmd.c ****         nav_recv_data->vx = 0;
+ 166:application/cmd/robot_cmd.c ****         nav_recv_data->vy = 0;
+ 167:application/cmd/robot_cmd.c ****         nav_recv_data->wz = 0;
+ 168:application/cmd/robot_cmd.c ****         gimbal_cmd_send.gimbal_mode = GIMBAL_GYRO_MODE;
+ 169:application/cmd/robot_cmd.c ****     }else
+ 170:application/cmd/robot_cmd.c ****     if (switch_is_mid(rc_data[TEMP].rc.switch_left)  && (vision_recv_data->yaw || vision_recv_data-
+ 171:application/cmd/robot_cmd.c ****     {
+ 172:application/cmd/robot_cmd.c ****         //  待添加,视觉会发来和目标的误差,同样将其转化为total angle的增量�
+ 173:application/cmd/robot_cmd.c ****         // ...
+ 174:application/cmd/robot_cmd.c ****         if(vision_recv_data->yaw < 40 &&
+ 175:application/cmd/robot_cmd.c ****            vision_recv_data->pitch < 40 && 
+ 176:application/cmd/robot_cmd.c ****            vision_recv_data->yaw > -40 && 
+ 177:application/cmd/robot_cmd.c ****            vision_recv_data->pitch > -40) // 异常数据判断
+ 178:application/cmd/robot_cmd.c ****         {
+ 179:application/cmd/robot_cmd.c ****             // chassis_cmd_send.yaw = aligned_total_yaw + vision_recv_data->yaw;
+ 180:application/cmd/robot_cmd.c ****             chassis_cmd_send.yaw = aligned_total_yaw + vision_recv_data->yaw;
+ 181:application/cmd/robot_cmd.c ****             // gimbal_cmd_send.pitch = aligned_total_pitch + vision_recv_data->pitch;
+ 182:application/cmd/robot_cmd.c ****         }
+ 183:application/cmd/robot_cmd.c ****         // chassis_cmd_send.vy = nav_recv_data->vx * 19500; // _水平方向
+ 184:application/cmd/robot_cmd.c ****         // chassis_cmd_send.vx = nav_recv_data->vy * 19500; // 1数值方向
+ 185:application/cmd/robot_cmd.c ****         // chassis_cmd_send.wz = nav_recv_data->wz;
+ 186:application/cmd/robot_cmd.c ****         // gimbal_cmd_send.pitch = 0;
+ 187:application/cmd/robot_cmd.c ****     }
+ 188:application/cmd/robot_cmd.c ****     // else
+ 189:application/cmd/robot_cmd.c ****     // {
+ 190:application/cmd/robot_cmd.c ****     //     chassis_cmd_send.vx = +26.0f * (float)rc_data[TEMP].rc.rocker_l_; // _水平方向
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s 			page 7
+
+
+ 191:application/cmd/robot_cmd.c ****     //     chassis_cmd_send.vy = +26.0f * (float)rc_data[TEMP].rc.rocker_l1; // 1数值方向
+ 192:application/cmd/robot_cmd.c ****     // }
+ 193:application/cmd/robot_cmd.c **** 
+ 194:application/cmd/robot_cmd.c ****     // 云台参数,确定云台控制数据
+ 195:application/cmd/robot_cmd.c **** 
+ 196:application/cmd/robot_cmd.c ****     // 左侧开关状态为[下],或视觉未识别到目标,纯遥控器拨杆控制
+ 197:application/cmd/robot_cmd.c ****     if (switch_is_down(rc_data[TEMP].rc.switch_left) || !vision_recv_data->yaw || !vision_recv_data
+ 198:application/cmd/robot_cmd.c ****     { // 按照摇杆的输出大小进行角度增量,增益系数需调整
+ 199:application/cmd/robot_cmd.c ****         if(chassis_cmd_send.yaw - delayed_total_yaw < 60 && chassis_cmd_send.yaw - delayed_total_ya
+ 200:application/cmd/robot_cmd.c ****         {
+ 201:application/cmd/robot_cmd.c ****             chassis_cmd_send.yaw -= 0.005f * (float)rc_data[TEMP].rc.rocker_r_;
+ 202:application/cmd/robot_cmd.c ****         }else
+ 203:application/cmd/robot_cmd.c ****         if(chassis_cmd_send.yaw - delayed_total_yaw > 60){
+ 204:application/cmd/robot_cmd.c ****             chassis_cmd_send.yaw = delayed_total_yaw + 60;
+ 205:application/cmd/robot_cmd.c ****         }else{
+ 206:application/cmd/robot_cmd.c ****             chassis_cmd_send.yaw = delayed_total_yaw - 60;
+ 207:application/cmd/robot_cmd.c ****         }
+ 208:application/cmd/robot_cmd.c ****         gimbal_cmd_send.pitch += 0.001f * (float)rc_data[TEMP].rc.rocker_r1;
+ 209:application/cmd/robot_cmd.c ****     }
+ 210:application/cmd/robot_cmd.c ****     // 云台软件限位
+ 211:application/cmd/robot_cmd.c ****     gimbal_cmd_send.pitch = gimbal_cmd_send.pitch > PITCH_MIN_ANGLE ? gimbal_cmd_send.pitch : PITCH
+ 212:application/cmd/robot_cmd.c ****     gimbal_cmd_send.pitch = gimbal_cmd_send.pitch < PITCH_MAX_ANGLE ? gimbal_cmd_send.pitch : PITCH
+ 213:application/cmd/robot_cmd.c ****     // 底盘参数,目前没有加入小陀螺(调试似乎暂时没有必要),系数需要调整
+ 214:application/cmd/robot_cmd.c ****     if(rc_data[TEMP].rc.rocker_l1 || rc_data[TEMP].rc.rocker_l_ || switch_is_down(rc_data[TEMP].rc.
+ 215:application/cmd/robot_cmd.c ****         chassis_cmd_send.vx = + 26 * (float)rc_data[TEMP].rc.rocker_l_; // _水平方向
+ 216:application/cmd/robot_cmd.c ****         chassis_cmd_send.vy = + 26 * (float)rc_data[TEMP].rc.rocker_l1; // 1数值方向
+ 217:application/cmd/robot_cmd.c ****     }
+ 218:application/cmd/robot_cmd.c ****     if (switch_is_up(rc_data[TEMP].rc.switch_right)) 
+ 219:application/cmd/robot_cmd.c ****     {
+ 220:application/cmd/robot_cmd.c ****         chassis_cmd_send.chassis_mode = CHASSIS_ROTATE;   
+ 221:application/cmd/robot_cmd.c ****     }
+ 222:application/cmd/robot_cmd.c ****     else if (switch_is_mid(rc_data[TEMP].rc.switch_right))
+ 223:application/cmd/robot_cmd.c ****     {
+ 224:application/cmd/robot_cmd.c ****         chassis_cmd_send.chassis_mode = CHASSIS_FOLLOW_GIMBAL_YAW;
+ 225:application/cmd/robot_cmd.c ****     }
+ 226:application/cmd/robot_cmd.c ****     else if (switch_is_down(rc_data[TEMP].rc.switch_right))
+ 227:application/cmd/robot_cmd.c ****     {
+ 228:application/cmd/robot_cmd.c ****         chassis_cmd_send.chassis_mode = CHASSIS_NO_FOLLOW; 
+ 229:application/cmd/robot_cmd.c ****         // gimbal_cmd_send.gimbal_mode = GIMBAL_DEBUG_MODE;
+ 230:application/cmd/robot_cmd.c ****         // chassis_cmd_send.yaw = gimbal_fetch_data.gimbal_imu_data.YawTotalAngle;
+ 231:application/cmd/robot_cmd.c ****         // gimbal_cmd_send.pitch = gimbal_fetch_data.gimbal_imu_data.Pitch;
+ 232:application/cmd/robot_cmd.c ****         // gimbal_cmd_send.gimbal_mode =  GIMBAL_DEBUG_MODE;
+ 233:application/cmd/robot_cmd.c ****     }
+ 234:application/cmd/robot_cmd.c **** 
+ 235:application/cmd/robot_cmd.c **** 
+ 236:application/cmd/robot_cmd.c ****     // 发射参数
+ 237:application/cmd/robot_cmd.c ****     // 摩擦轮控制,拨轮向上打为负,向下为正
+ 238:application/cmd/robot_cmd.c ****     if(rc_data[TEMP].rc.dial < -100 && rc_data[TEMP].rc.dial > -175)
+ 239:application/cmd/robot_cmd.c ****     {
+ 240:application/cmd/robot_cmd.c ****         //gimbal_cmd_send.pitch = gimbal_fetch_data.gimbal_imu_data.Pitch;
+ 241:application/cmd/robot_cmd.c ****     }
+ 242:application/cmd/robot_cmd.c ****     if (rc_data[TEMP].rc.dial < -200) // 向上超过100,打开摩擦轮
+ 243:application/cmd/robot_cmd.c ****         shoot_cmd_send.friction_mode = FRICTION_ON;
+ 244:application/cmd/robot_cmd.c ****     else
+ 245:application/cmd/robot_cmd.c ****         shoot_cmd_send.friction_mode = FRICTION_OFF;
+ 246:application/cmd/robot_cmd.c ****     // 拨弹控制,遥控器固定为一种拨弹模式,可自行选择
+ 247:application/cmd/robot_cmd.c ****     if (rc_data[TEMP].rc.dial < -500)
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s 			page 8
+
+
+ 248:application/cmd/robot_cmd.c ****         shoot_cmd_send.load_mode = LOAD_BURSTFIRE;
+ 249:application/cmd/robot_cmd.c ****     else
+ 250:application/cmd/robot_cmd.c ****         shoot_cmd_send.load_mode = LOAD_STOP;
+ 251:application/cmd/robot_cmd.c ****     // 射频控制,固定每秒1发,后续可以根据左侧拨轮的值大小切换射频,
+ 252:application/cmd/robot_cmd.c ****  */   
+ 253:application/cmd/robot_cmd.c **** }
+ 154              		.loc 1 253 1 view .LVU39
+ 155 0072 7047     		bx	lr
+ 156              	.L10:
+ 146:application/cmd/robot_cmd.c ****         gimbal_cmd_send.gimbal_mode = GIMBAL_FREE_MODE;
+ 157              		.loc 1 146 9 is_stmt 1 view .LVU40
+ 146:application/cmd/robot_cmd.c ****         gimbal_cmd_send.gimbal_mode = GIMBAL_FREE_MODE;
+ 158              		.loc 1 146 39 is_stmt 0 view .LVU41
+ 159 0074 044A     		ldr	r2, .L11+4
+ 160 0076 0221     		movs	r1, #2
+ 161 0078 1173     		strb	r1, [r2, #12]
+ 147:application/cmd/robot_cmd.c ****     }
+ 162              		.loc 1 147 9 is_stmt 1 view .LVU42
+ 147:application/cmd/robot_cmd.c ****     }
+ 163              		.loc 1 147 37 is_stmt 0 view .LVU43
+ 164 007a 044A     		ldr	r2, .L11+8
+ 165 007c 0121     		movs	r1, #1
+ 166 007e 1173     		strb	r1, [r2, #12]
+ 167 0080 D4E7     		b	.L7
+ 168              	.L12:
+ 169 0082 00BF     		.align	2
+ 170              	.L11:
+ 171 0084 00000000 		.word	rc_data
+ 172 0088 00000000 		.word	chassis_cmd_send
+ 173 008c 00000000 		.word	gimbal_cmd_send
+ 174              		.cfi_endproc
+ 175              	.LFE400:
+ 177              		.section	.rodata.RobotCMDInit.str1.4,"aMS",%progbits,1
+ 178              		.align	2
+ 179              	.LC0:
+ 180 0000 67696D62 		.ascii	"gimbal_cmd\000"
+ 180      616C5F63 
+ 180      6D6400
+ 181 000b 00       		.align	2
+ 182              	.LC1:
+ 183 000c 67696D62 		.ascii	"gimbal_feed\000"
+ 183      616C5F66 
+ 183      65656400 
+ 184              		.align	2
+ 185              	.LC2:
+ 186 0018 73686F6F 		.ascii	"shoot_cmd\000"
+ 186      745F636D 
+ 186      6400
+ 187 0022 0000     		.align	2
+ 188              	.LC3:
+ 189 0024 73686F6F 		.ascii	"shoot_feed\000"
+ 189      745F6665 
+ 189      656400
+ 190              		.section	.text.RobotCMDInit,"ax",%progbits
+ 191              		.align	1
+ 192              		.global	RobotCMDInit
+ 193              		.syntax unified
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s 			page 9
+
+
+ 194              		.thumb
+ 195              		.thumb_func
+ 197              	RobotCMDInit:
+ 198              	.LFB398:
+  66:application/cmd/robot_cmd.c ****      rc_data = RemoteControlInit(&huart5); // 修改为对应串口,注意如果是自研板dbus协
+ 199              		.loc 1 66 1 is_stmt 1 view -0
+ 200              		.cfi_startproc
+ 201              		@ args = 0, pretend = 0, frame = 24
+ 202              		@ frame_needed = 0, uses_anonymous_args = 0
+ 203 0000 00B5     		push	{lr}
+ 204              	.LCFI0:
+ 205              		.cfi_def_cfa_offset 4
+ 206              		.cfi_offset 14, -4
+ 207 0002 87B0     		sub	sp, sp, #28
+ 208              	.LCFI1:
+ 209              		.cfi_def_cfa_offset 32
+  67:application/cmd/robot_cmd.c ****     
+ 210              		.loc 1 67 6 view .LVU45
+  67:application/cmd/robot_cmd.c ****     
+ 211              		.loc 1 67 16 is_stmt 0 view .LVU46
+ 212 0004 2B48     		ldr	r0, .L15
+ 213 0006 FFF7FEFF 		bl	RemoteControlInit
+ 214              	.LVL0:
+  67:application/cmd/robot_cmd.c ****     
+ 215              		.loc 1 67 14 discriminator 1 view .LVU47
+ 216 000a 2B4B     		ldr	r3, .L15+4
+ 217 000c 1860     		str	r0, [r3]
+  70:application/cmd/robot_cmd.c **** 
+ 218              		.loc 1 70 5 is_stmt 1 view .LVU48
+  70:application/cmd/robot_cmd.c **** 
+ 219              		.loc 1 70 24 is_stmt 0 view .LVU49
+ 220 000e 2B49     		ldr	r1, .L15+8
+ 221 0010 2B48     		ldr	r0, .L15+12
+ 222 0012 FFF7FEFF 		bl	VisionInit
+ 223              	.LVL1:
+  70:application/cmd/robot_cmd.c **** 
+ 224              		.loc 1 70 22 discriminator 1 view .LVU50
+ 225 0016 2B4B     		ldr	r3, .L15+16
+ 226 0018 1860     		str	r0, [r3]
+  72:application/cmd/robot_cmd.c ****     buffer_pitch = BUFRegister();
+ 227              		.loc 1 72 5 is_stmt 1 view .LVU51
+  72:application/cmd/robot_cmd.c ****     buffer_pitch = BUFRegister();
+ 228              		.loc 1 72 18 is_stmt 0 view .LVU52
+ 229 001a FFF7FEFF 		bl	BUFRegister
+ 230              	.LVL2:
+  72:application/cmd/robot_cmd.c ****     buffer_pitch = BUFRegister();
+ 231              		.loc 1 72 16 discriminator 1 view .LVU53
+ 232 001e 2A4B     		ldr	r3, .L15+20
+ 233 0020 1860     		str	r0, [r3]
+  73:application/cmd/robot_cmd.c ****     buffer_delay_yaw = BUFRegister();
+ 234              		.loc 1 73 5 is_stmt 1 view .LVU54
+  73:application/cmd/robot_cmd.c ****     buffer_delay_yaw = BUFRegister();
+ 235              		.loc 1 73 20 is_stmt 0 view .LVU55
+ 236 0022 FFF7FEFF 		bl	BUFRegister
+ 237              	.LVL3:
+  73:application/cmd/robot_cmd.c ****     buffer_delay_yaw = BUFRegister();
+ 238              		.loc 1 73 18 discriminator 1 view .LVU56
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s 			page 10
+
+
+ 239 0026 294B     		ldr	r3, .L15+24
+ 240 0028 1860     		str	r0, [r3]
+  74:application/cmd/robot_cmd.c ****     gimbal_cmd_pub = PubRegister("gimbal_cmd", sizeof(Gimbal_Ctrl_Cmd_s));
+ 241              		.loc 1 74 5 is_stmt 1 view .LVU57
+  74:application/cmd/robot_cmd.c ****     gimbal_cmd_pub = PubRegister("gimbal_cmd", sizeof(Gimbal_Ctrl_Cmd_s));
+ 242              		.loc 1 74 24 is_stmt 0 view .LVU58
+ 243 002a FFF7FEFF 		bl	BUFRegister
+ 244              	.LVL4:
+  74:application/cmd/robot_cmd.c ****     gimbal_cmd_pub = PubRegister("gimbal_cmd", sizeof(Gimbal_Ctrl_Cmd_s));
+ 245              		.loc 1 74 22 discriminator 1 view .LVU59
+ 246 002e 284B     		ldr	r3, .L15+28
+ 247 0030 1860     		str	r0, [r3]
+  75:application/cmd/robot_cmd.c ****     gimbal_feed_sub = SubRegister("gimbal_feed", sizeof(Gimbal_Upload_Data_s));
+ 248              		.loc 1 75 5 is_stmt 1 view .LVU60
+  75:application/cmd/robot_cmd.c ****     gimbal_feed_sub = SubRegister("gimbal_feed", sizeof(Gimbal_Upload_Data_s));
+ 249              		.loc 1 75 22 is_stmt 0 view .LVU61
+ 250 0032 0D21     		movs	r1, #13
+ 251 0034 2748     		ldr	r0, .L15+32
+ 252 0036 FFF7FEFF 		bl	PubRegister
+ 253              	.LVL5:
+  75:application/cmd/robot_cmd.c ****     gimbal_feed_sub = SubRegister("gimbal_feed", sizeof(Gimbal_Upload_Data_s));
+ 254              		.loc 1 75 20 discriminator 1 view .LVU62
+ 255 003a 274B     		ldr	r3, .L15+36
+ 256 003c 1860     		str	r0, [r3]
+  76:application/cmd/robot_cmd.c ****     shoot_cmd_pub = PubRegister("shoot_cmd", sizeof(Shoot_Ctrl_Cmd_s));
+ 257              		.loc 1 76 5 is_stmt 1 view .LVU63
+  76:application/cmd/robot_cmd.c ****     shoot_cmd_pub = PubRegister("shoot_cmd", sizeof(Shoot_Ctrl_Cmd_s));
+ 258              		.loc 1 76 23 is_stmt 0 view .LVU64
+ 259 003e 2821     		movs	r1, #40
+ 260 0040 2648     		ldr	r0, .L15+40
+ 261 0042 FFF7FEFF 		bl	SubRegister
+ 262              	.LVL6:
+  76:application/cmd/robot_cmd.c ****     shoot_cmd_pub = PubRegister("shoot_cmd", sizeof(Shoot_Ctrl_Cmd_s));
+ 263              		.loc 1 76 21 discriminator 1 view .LVU65
+ 264 0046 264B     		ldr	r3, .L15+44
+ 265 0048 1860     		str	r0, [r3]
+  77:application/cmd/robot_cmd.c ****     shoot_feed_sub = SubRegister("shoot_feed", sizeof(Shoot_Upload_Data_s));
+ 266              		.loc 1 77 5 is_stmt 1 view .LVU66
+  77:application/cmd/robot_cmd.c ****     shoot_feed_sub = SubRegister("shoot_feed", sizeof(Shoot_Upload_Data_s));
+ 267              		.loc 1 77 21 is_stmt 0 view .LVU67
+ 268 004a 0B21     		movs	r1, #11
+ 269 004c 2548     		ldr	r0, .L15+48
+ 270 004e FFF7FEFF 		bl	PubRegister
+ 271              	.LVL7:
+  77:application/cmd/robot_cmd.c ****     shoot_feed_sub = SubRegister("shoot_feed", sizeof(Shoot_Upload_Data_s));
+ 272              		.loc 1 77 19 discriminator 1 view .LVU68
+ 273 0052 254B     		ldr	r3, .L15+52
+ 274 0054 1860     		str	r0, [r3]
+  78:application/cmd/robot_cmd.c **** 
+ 275              		.loc 1 78 5 is_stmt 1 view .LVU69
+  78:application/cmd/robot_cmd.c **** 
+ 276              		.loc 1 78 22 is_stmt 0 view .LVU70
+ 277 0056 0B21     		movs	r1, #11
+ 278 0058 2448     		ldr	r0, .L15+56
+ 279 005a FFF7FEFF 		bl	SubRegister
+ 280              	.LVL8:
+  78:application/cmd/robot_cmd.c **** 
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s 			page 11
+
+
+ 281              		.loc 1 78 20 discriminator 1 view .LVU71
+ 282 005e 244B     		ldr	r3, .L15+60
+ 283 0060 1860     		str	r0, [r3]
+  85:application/cmd/robot_cmd.c ****         .can_config = {
+ 284              		.loc 1 85 5 is_stmt 1 view .LVU72
+  85:application/cmd/robot_cmd.c ****         .can_config = {
+ 285              		.loc 1 85 27 is_stmt 0 view .LVU73
+ 286 0062 0023     		movs	r3, #0
+ 287 0064 0093     		str	r3, [sp]
+ 288 0066 0193     		str	r3, [sp, #4]
+ 289 0068 0293     		str	r3, [sp, #8]
+ 290 006a 0393     		str	r3, [sp, #12]
+ 291 006c 0493     		str	r3, [sp, #16]
+ 292 006e 0593     		str	r3, [sp, #20]
+ 293 0070 204B     		ldr	r3, .L15+64
+ 294 0072 0093     		str	r3, [sp]
+ 295 0074 40F21233 		movw	r3, #786
+ 296 0078 0193     		str	r3, [sp, #4]
+ 297 007a 40F21133 		movw	r3, #785
+ 298 007e 0293     		str	r3, [sp, #8]
+ 299 0080 0D23     		movs	r3, #13
+ 300 0082 8DF81430 		strb	r3, [sp, #20]
+ 301 0086 0423     		movs	r3, #4
+ 302 0088 8DF81530 		strb	r3, [sp, #21]
+  94:application/cmd/robot_cmd.c **** #endif // GIMBAL_BOARD
+ 303              		.loc 1 94 5 is_stmt 1 view .LVU74
+  94:application/cmd/robot_cmd.c **** #endif // GIMBAL_BOARD
+ 304              		.loc 1 94 20 is_stmt 0 view .LVU75
+ 305 008c 6846     		mov	r0, sp
+ 306 008e FFF7FEFF 		bl	CANCommInit
+ 307              	.LVL9:
+  94:application/cmd/robot_cmd.c **** #endif // GIMBAL_BOARD
+ 308              		.loc 1 94 18 discriminator 1 view .LVU76
+ 309 0092 194B     		ldr	r3, .L15+68
+ 310 0094 1860     		str	r0, [r3]
+  96:application/cmd/robot_cmd.c **** 
+ 311              		.loc 1 96 5 is_stmt 1 view .LVU77
+  96:application/cmd/robot_cmd.c **** 
+ 312              		.loc 1 96 27 is_stmt 0 view .LVU78
+ 313 0096 194B     		ldr	r3, .L15+72
+ 314 0098 0022     		movs	r2, #0
+ 315 009a 1A60     		str	r2, [r3]	@ float
+  98:application/cmd/robot_cmd.c ****     shoot_cmd_send.shoot_rate = 4;
+ 316              		.loc 1 98 5 is_stmt 1 view .LVU79
+  98:application/cmd/robot_cmd.c ****     shoot_cmd_send.shoot_rate = 4;
+ 317              		.loc 1 98 17 is_stmt 0 view .LVU80
+ 318 009c 184B     		ldr	r3, .L15+76
+ 319 009e 0122     		movs	r2, #1
+ 320 00a0 1A70     		strb	r2, [r3]
+  99:application/cmd/robot_cmd.c **** }
+ 321              		.loc 1 99 5 is_stmt 1 view .LVU81
+  99:application/cmd/robot_cmd.c **** }
+ 322              		.loc 1 99 31 is_stmt 0 view .LVU82
+ 323 00a2 4FF08142 		mov	r2, #1082130432
+ 324 00a6 174B     		ldr	r3, .L15+80
+ 325 00a8 C3F80720 		str	r2, [r3, #7]	@ unaligned
+ 100:application/cmd/robot_cmd.c **** 
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s 			page 12
+
+
+ 326              		.loc 1 100 1 view .LVU83
+ 327 00ac 07B0     		add	sp, sp, #28
+ 328              	.LCFI2:
+ 329              		.cfi_def_cfa_offset 4
+ 330              		@ sp needed
+ 331 00ae 5DF804FB 		ldr	pc, [sp], #4
+ 332              	.L16:
+ 333 00b2 00BF     		.align	2
+ 334              	.L15:
+ 335 00b4 00000000 		.word	huart5
+ 336 00b8 00000000 		.word	rc_data
+ 337 00bc 00000000 		.word	syncWithVisionSystem
+ 338 00c0 00000000 		.word	huart9
+ 339 00c4 00000000 		.word	vision_recv_data
+ 340 00c8 00000000 		.word	buffer_yaw
+ 341 00cc 00000000 		.word	buffer_pitch
+ 342 00d0 00000000 		.word	buffer_delay_yaw
+ 343 00d4 00000000 		.word	.LC0
+ 344 00d8 00000000 		.word	gimbal_cmd_pub
+ 345 00dc 0C000000 		.word	.LC1
+ 346 00e0 00000000 		.word	gimbal_feed_sub
+ 347 00e4 18000000 		.word	.LC2
+ 348 00e8 00000000 		.word	shoot_cmd_pub
+ 349 00ec 24000000 		.word	.LC3
+ 350 00f0 00000000 		.word	shoot_feed_sub
+ 351 00f4 00000000 		.word	hfdcan1
+ 352 00f8 00000000 		.word	cmd_can_comm
+ 353 00fc 00000000 		.word	gimbal_cmd_send
+ 354 0100 00000000 		.word	robot_state
+ 355 0104 00000000 		.word	shoot_cmd_send
+ 356              		.cfi_endproc
+ 357              	.LFE398:
+ 359              		.section	.text.RobotCMDTask,"ax",%progbits
+ 360              		.align	1
+ 361              		.global	RobotCMDTask
+ 362              		.syntax unified
+ 363              		.thumb
+ 364              		.thumb_func
+ 366              	RobotCMDTask:
+ 367              	.LFB403:
+ 254:application/cmd/robot_cmd.c **** 
+ 255:application/cmd/robot_cmd.c **** /**
+ 256:application/cmd/robot_cmd.c ****  * @brief 输入为键鼠时模式和控制量设置
+ 257:application/cmd/robot_cmd.c ****  *
+ 258:application/cmd/robot_cmd.c ****  */
+ 259:application/cmd/robot_cmd.c **** static void MouseKeySet()
+ 260:application/cmd/robot_cmd.c **** {/* 
+ 261:application/cmd/robot_cmd.c ****     gimbal_cmd_send.gimbal_mode = GIMBAL_GYRO_MODE;
+ 262:application/cmd/robot_cmd.c ****     chassis_cmd_send.vy = -rc_data[TEMP].key[KEY_PRESS].s * 12000 + rc_data[TEMP].key[KEY_PRESS].w 
+ 263:application/cmd/robot_cmd.c ****     chassis_cmd_send.vx = -rc_data[TEMP].key[KEY_PRESS].d * 12000 + rc_data[TEMP].key[KEY_PRESS].a 
+ 264:application/cmd/robot_cmd.c ****     if(chassis_cmd_send.yaw - delayed_total_yaw < 60 && chassis_cmd_send.yaw - delayed_total_yaw > 
+ 265:application/cmd/robot_cmd.c ****     {
+ 266:application/cmd/robot_cmd.c ****         chassis_cmd_send.yaw -= (float)rc_data[TEMP].mouse.x / 660 * 10; // 系数待测
+ 267:application/cmd/robot_cmd.c ****     }else
+ 268:application/cmd/robot_cmd.c ****     if(chassis_cmd_send.yaw - delayed_total_yaw > 60){
+ 269:application/cmd/robot_cmd.c ****         chassis_cmd_send.yaw = delayed_total_yaw + 60;
+ 270:application/cmd/robot_cmd.c ****     }else{
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s 			page 13
+
+
+ 271:application/cmd/robot_cmd.c ****         chassis_cmd_send.yaw = delayed_total_yaw - 60;
+ 272:application/cmd/robot_cmd.c ****     }
+ 273:application/cmd/robot_cmd.c ****     gimbal_cmd_send.pitch -= (float)rc_data[TEMP].mouse.y / 660 * 5;
+ 274:application/cmd/robot_cmd.c ****     shoot_cmd_send.fair_flag = rc_data[TEMP].mouse.press_l;
+ 275:application/cmd/robot_cmd.c ****     switch (rc_data[TEMP].key_count[KEY_PRESS][Key_Z] % 3) // Z键设置弹速
+ 276:application/cmd/robot_cmd.c ****     {
+ 277:application/cmd/robot_cmd.c ****     case 0:
+ 278:application/cmd/robot_cmd.c ****         shoot_cmd_send.bullet_speed = 15;
+ 279:application/cmd/robot_cmd.c ****         // chassis_cmd_send.bullet_speed = 15;
+ 280:application/cmd/robot_cmd.c ****         break;
+ 281:application/cmd/robot_cmd.c ****     case 1:
+ 282:application/cmd/robot_cmd.c ****         shoot_cmd_send.bullet_speed = 18;
+ 283:application/cmd/robot_cmd.c ****         // chassis_cmd_send.bullet_speed = 18;
+ 284:application/cmd/robot_cmd.c ****         break;
+ 285:application/cmd/robot_cmd.c ****     default:
+ 286:application/cmd/robot_cmd.c ****         shoot_cmd_send.bullet_speed = 30;
+ 287:application/cmd/robot_cmd.c ****         // chassis_cmd_send.bullet_speed = 30;
+ 288:application/cmd/robot_cmd.c ****         break;
+ 289:application/cmd/robot_cmd.c ****     }
+ 290:application/cmd/robot_cmd.c ****     switch (rc_data [TEMP].mouse.press_l) // 左键设置发射模式
+ 291:application/cmd/robot_cmd.c ****     {
+ 292:application/cmd/robot_cmd.c ****         case 0:
+ 293:application/cmd/robot_cmd.c ****             shoot_cmd_send.load_mode = LOAD_STOP;
+ 294:application/cmd/robot_cmd.c ****             break;
+ 295:application/cmd/robot_cmd.c ****         case 1:
+ 296:application/cmd/robot_cmd.c ****             shoot_cmd_send.load_mode = LOAD_BURSTFIRE;
+ 297:application/cmd/robot_cmd.c ****             break;
+ 298:application/cmd/robot_cmd.c ****     }
+ 299:application/cmd/robot_cmd.c ****     switch (rc_data[TEMP].key_count[KEY_PRESS][Key_R] % 2) // R键开关弹舱
+ 300:application/cmd/robot_cmd.c ****     {
+ 301:application/cmd/robot_cmd.c ****     case 0:
+ 302:application/cmd/robot_cmd.c ****         shoot_cmd_send.lid_mode = LID_OPEN;
+ 303:application/cmd/robot_cmd.c ****         break;
+ 304:application/cmd/robot_cmd.c ****     default:
+ 305:application/cmd/robot_cmd.c ****         shoot_cmd_send.lid_mode = LID_CLOSE;
+ 306:application/cmd/robot_cmd.c ****         break; 
+ 307:application/cmd/robot_cmd.c ****     }   
+ 308:application/cmd/robot_cmd.c ****     switch (rc_data[TEMP].key_count[KEY_PRESS][Key_F] % 2) // F键开关摩擦轮
+ 309:application/cmd/robot_cmd.c ****     {
+ 310:application/cmd/robot_cmd.c ****     case 0:
+ 311:application/cmd/robot_cmd.c ****         shoot_cmd_send.friction_mode = FRICTION_OFF;
+ 312:application/cmd/robot_cmd.c ****         // chassis_cmd_send.friction_mode = 0;
+ 313:application/cmd/robot_cmd.c ****         break;
+ 314:application/cmd/robot_cmd.c ****     default:
+ 315:application/cmd/robot_cmd.c ****         shoot_cmd_send.friction_mode = FRICTION_ON;
+ 316:application/cmd/robot_cmd.c ****         // chassis_cmd_send.friction_mode = 1;
+ 317:application/cmd/robot_cmd.c ****         break;
+ 318:application/cmd/robot_cmd.c ****     }
+ 319:application/cmd/robot_cmd.c ****     
+ 320:application/cmd/robot_cmd.c ****     switch(rc_data[TEMP].key_count[KEY_PRESS][Key_X] % 3)
+ 321:application/cmd/robot_cmd.c ****     {
+ 322:application/cmd/robot_cmd.c ****         case 0:
+ 323:application/cmd/robot_cmd.c ****             chassis_cmd_send.chassis_mode = CHASSIS_NO_FOLLOW;
+ 324:application/cmd/robot_cmd.c ****             break;
+ 325:application/cmd/robot_cmd.c ****         case 1:
+ 326:application/cmd/robot_cmd.c ****             chassis_cmd_send.chassis_mode = CHASSIS_FOLLOW_GIMBAL_YAW;
+ 327:application/cmd/robot_cmd.c ****             break;
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s 			page 14
+
+
+ 328:application/cmd/robot_cmd.c ****         case 2:
+ 329:application/cmd/robot_cmd.c ****             chassis_cmd_send.chassis_mode = CHASSIS_ROTATE;
+ 330:application/cmd/robot_cmd.c ****             break;
+ 331:application/cmd/robot_cmd.c ****         default:
+ 332:application/cmd/robot_cmd.c ****             break;
+ 333:application/cmd/robot_cmd.c ****     }
+ 334:application/cmd/robot_cmd.c ****     switch (rc_data[TEMP].mouse.press_r) // 右键设置自瞄
+ 335:application/cmd/robot_cmd.c ****     {
+ 336:application/cmd/robot_cmd.c ****         case 1:
+ 337:application/cmd/robot_cmd.c ****             if(vision_recv_data->yaw < 50 &&
+ 338:application/cmd/robot_cmd.c ****                 vision_recv_data->pitch < 50 && 
+ 339:application/cmd/robot_cmd.c ****                 vision_recv_data->yaw > -50 && 
+ 340:application/cmd/robot_cmd.c ****                 vision_recv_data->pitch > -50 && (vision_recv_data->pitch || vision_recv_data->yaw)
+ 341:application/cmd/robot_cmd.c ****             {
+ 342:application/cmd/robot_cmd.c ****                 chassis_cmd_send.yaw = aligned_total_yaw - vision_recv_data->yaw;
+ 343:application/cmd/robot_cmd.c ****                 gimbal_cmd_send.pitch = -aligned_total_pitch + vision_recv_data->pitch;
+ 344:application/cmd/robot_cmd.c ****             }
+ 345:application/cmd/robot_cmd.c ****             break;
+ 346:application/cmd/robot_cmd.c ****         default:
+ 347:application/cmd/robot_cmd.c **** 
+ 348:application/cmd/robot_cmd.c ****             break;
+ 349:application/cmd/robot_cmd.c ****     }
+ 350:application/cmd/robot_cmd.c ****     if (rc_data[TEMP].key->q)
+ 351:application/cmd/robot_cmd.c ****     {
+ 352:application/cmd/robot_cmd.c ****         gimbal_cmd_send.pitch = -gimbal_fetch_data.gimbal_imu_data.Roll;
+ 353:application/cmd/robot_cmd.c ****         // chassis_cmd_send.yaw = gimbal_fetch_data.gimbal_imu_data.YawTotalAngle;
+ 354:application/cmd/robot_cmd.c ****         chassis_cmd_send.yaw = gimbal_fetch_data.gimbal_imu_data.YawTotalAngle;
+ 355:application/cmd/robot_cmd.c ****         
+ 356:application/cmd/robot_cmd.c ****     }
+ 357:application/cmd/robot_cmd.c ****     gimbal_cmd_send.pitch = gimbal_cmd_send.pitch > PITCH_MIN_ANGLE ? gimbal_cmd_send.pitch : PITCH
+ 358:application/cmd/robot_cmd.c ****     gimbal_cmd_send.pitch = gimbal_cmd_send.pitch < PITCH_MAX_ANGLE ? gimbal_cmd_send.pitch : PITCH
+ 359:application/cmd/robot_cmd.c ****                 */
+ 360:application/cmd/robot_cmd.c **** 
+ 361:application/cmd/robot_cmd.c **** }
+ 362:application/cmd/robot_cmd.c **** 
+ 363:application/cmd/robot_cmd.c **** /**
+ 364:application/cmd/robot_cmd.c ****  * @brief  紧急停止,包括遥控器左上侧拨轮打满/重要模块离线/双板通信失效�
+ 365:application/cmd/robot_cmd.c ****  *         停止的阈值'300'待修改成合适的值,或改为开关控制.
+ 366:application/cmd/robot_cmd.c ****  *
+ 367:application/cmd/robot_cmd.c ****  * @todo   后续修改为遥控器离线则电机停止(关闭遥控器急停),通过给遥控器�
+ 368:application/cmd/robot_cmd.c ****  *
+ 369:application/cmd/robot_cmd.c ****  */
+ 370:application/cmd/robot_cmd.c **** static void EmergencyHandler()
+ 371:application/cmd/robot_cmd.c **** {/*
+ 372:application/cmd/robot_cmd.c ****     // 拨轮的向下拨超过一半进入急停模式.注意向打时下拨轮是正
+ 373:application/cmd/robot_cmd.c ****     if (rc_data[TEMP].rc.dial > 300 || robot_state == ROBOT_STOP) // 还需添加重要应用和模
+ 374:application/cmd/robot_cmd.c ****     {
+ 375:application/cmd/robot_cmd.c ****         robot_state = ROBOT_STOP;
+ 376:application/cmd/robot_cmd.c ****         gimbal_cmd_send.gimbal_mode = GIMBAL_ZERO_FORCE;
+ 377:application/cmd/robot_cmd.c ****         chassis_cmd_send.chassis_mode = CHASSIS_ZERO_FORCE;
+ 378:application/cmd/robot_cmd.c ****         shoot_cmd_send.shoot_mode = SHOOT_OFF;
+ 379:application/cmd/robot_cmd.c ****         shoot_cmd_send.friction_mode = FRICTION_OFF;
+ 380:application/cmd/robot_cmd.c ****         shoot_cmd_send.load_mode = LOAD_STOP;
+ 381:application/cmd/robot_cmd.c ****         shoot_cmd_send.lid_mode = LID_OPEN;
+ 382:application/cmd/robot_cmd.c ****         // LOGERROR("[CMD] emergency stop!");
+ 383:application/cmd/robot_cmd.c ****     }
+ 384:application/cmd/robot_cmd.c ****     if (rc_data[TEMP].rc.dial < -300 || robot_state == ROBOT_READY)
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s 			page 15
+
+
+ 385:application/cmd/robot_cmd.c ****     {
+ 386:application/cmd/robot_cmd.c ****         robot_state = ROBOT_READY;
+ 387:application/cmd/robot_cmd.c ****         shoot_cmd_send.shoot_mode = SHOOT_ON;
+ 388:application/cmd/robot_cmd.c ****         shoot_cmd_send.lid_mode = LID_CLOSE;
+ 389:application/cmd/robot_cmd.c ****         // LOGINFO("[CMD] reinstate, robot ready");
+ 390:application/cmd/robot_cmd.c ****     }*/
+ 391:application/cmd/robot_cmd.c **** 
+ 392:application/cmd/robot_cmd.c **** }
+ 393:application/cmd/robot_cmd.c **** 
+ 394:application/cmd/robot_cmd.c **** /* 机器人核心控制任务,200Hz频率运行(必须高于视觉发送频率) */
+ 395:application/cmd/robot_cmd.c **** void RobotCMDTask()
+ 396:application/cmd/robot_cmd.c **** {
+ 368              		.loc 1 396 1 is_stmt 1 view -0
+ 369              		.cfi_startproc
+ 370              		@ args = 0, pretend = 0, frame = 0
+ 371              		@ frame_needed = 0, uses_anonymous_args = 0
+ 372 0000 10B5     		push	{r4, lr}
+ 373              	.LCFI3:
+ 374              		.cfi_def_cfa_offset 8
+ 375              		.cfi_offset 4, -8
+ 376              		.cfi_offset 14, -4
+ 397:application/cmd/robot_cmd.c ****     // 从其他应用获取回传数据
+ 398:application/cmd/robot_cmd.c **** #ifdef ONE_BOARD
+ 399:application/cmd/robot_cmd.c ****     SubGetMessage(chassis_feed_sub, (void *)&chassis_fetch_data);
+ 400:application/cmd/robot_cmd.c **** #endif // ONE_BOARD
+ 401:application/cmd/robot_cmd.c **** #ifdef GIMBAL_BOARD
+ 402:application/cmd/robot_cmd.c ****     chassis_fetch_data = *(Chassis_Upload_Data_s *)CANCommGet(cmd_can_comm);
+ 377              		.loc 1 402 5 view .LVU85
+ 378              		.loc 1 402 52 is_stmt 0 view .LVU86
+ 379 0002 274B     		ldr	r3, .L21
+ 380 0004 1868     		ldr	r0, [r3]
+ 381 0006 FFF7FEFF 		bl	CANCommGet
+ 382              	.LVL10:
+ 383              		.loc 1 402 24 discriminator 1 view .LVU87
+ 384 000a 0068     		ldr	r0, [r0]	@ unaligned
+ 385 000c 254B     		ldr	r3, .L21+4
+ 386 000e 1860     		str	r0, [r3]
+ 403:application/cmd/robot_cmd.c **** #endif // GIMBAL_BOARD
+ 404:application/cmd/robot_cmd.c ****     SubGetMessage(shoot_feed_sub, &shoot_fetch_data);
+ 387              		.loc 1 404 5 is_stmt 1 view .LVU88
+ 388 0010 2549     		ldr	r1, .L21+8
+ 389 0012 264B     		ldr	r3, .L21+12
+ 390 0014 1868     		ldr	r0, [r3]
+ 391 0016 FFF7FEFF 		bl	SubGetMessage
+ 392              	.LVL11:
+ 405:application/cmd/robot_cmd.c ****     SubGetMessage(gimbal_feed_sub, &gimbal_fetch_data);
+ 393              		.loc 1 405 5 view .LVU89
+ 394 001a 254C     		ldr	r4, .L21+16
+ 395 001c 2146     		mov	r1, r4
+ 396 001e 254B     		ldr	r3, .L21+20
+ 397 0020 1868     		ldr	r0, [r3]
+ 398 0022 FFF7FEFF 		bl	SubGetMessage
+ 399              	.LVL12:
+ 406:application/cmd/robot_cmd.c ****     //flag = ~flag;
+ 407:application/cmd/robot_cmd.c ****     //chassis_cmd_send.YawTotalAngle = gimbal_fetch_data.gimbal_imu_data.YawTotalAngle;
+ 408:application/cmd/robot_cmd.c ****     //chassis_cmd_send.YawSPD = gimbal_fetch_data.gimbal_imu_data.Gyro[2];
+ 409:application/cmd/robot_cmd.c ****     delayed_total_yaw = BUFUpdata(buffer_delay_yaw, gimbal_fetch_data.gimbal_imu_data.YawTotalAngle
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s 			page 16
+
+
+ 400              		.loc 1 409 5 view .LVU90
+ 401              		.loc 1 409 25 is_stmt 0 view .LVU91
+ 402 0026 0A21     		movs	r1, #10
+ 403 0028 94ED090A 		vldr.32	s0, [r4, #36]
+ 404 002c 224B     		ldr	r3, .L21+24
+ 405 002e 1868     		ldr	r0, [r3]
+ 406 0030 FFF7FEFF 		bl	BUFUpdata
+ 407              	.LVL13:
+ 408              		.loc 1 409 23 discriminator 1 view .LVU92
+ 409 0034 214B     		ldr	r3, .L21+28
+ 410 0036 83ED000A 		vstr.32	s0, [r3]
+ 410:application/cmd/robot_cmd.c ****     aligned_total_yaw = BUFUpdata(buffer_yaw, gimbal_fetch_data.gimbal_imu_data.YawTotalAngle, 20);
+ 411              		.loc 1 410 5 is_stmt 1 view .LVU93
+ 412              		.loc 1 410 25 is_stmt 0 view .LVU94
+ 413 003a 1421     		movs	r1, #20
+ 414 003c 94ED090A 		vldr.32	s0, [r4, #36]
+ 415 0040 1F4B     		ldr	r3, .L21+32
+ 416 0042 1868     		ldr	r0, [r3]
+ 417 0044 FFF7FEFF 		bl	BUFUpdata
+ 418              	.LVL14:
+ 419              		.loc 1 410 23 discriminator 1 view .LVU95
+ 420 0048 1E4B     		ldr	r3, .L21+36
+ 421 004a 83ED000A 		vstr.32	s0, [r3]
+ 411:application/cmd/robot_cmd.c ****     aligned_total_pitch = BUFUpdata(buffer_pitch, gimbal_fetch_data.gimbal_imu_data.Pitch, 10);
+ 422              		.loc 1 411 5 is_stmt 1 view .LVU96
+ 423              		.loc 1 411 27 is_stmt 0 view .LVU97
+ 424 004e 0A21     		movs	r1, #10
+ 425 0050 94ED070A 		vldr.32	s0, [r4, #28]
+ 426 0054 1C4B     		ldr	r3, .L21+40
+ 427 0056 1868     		ldr	r0, [r3]
+ 428 0058 FFF7FEFF 		bl	BUFUpdata
+ 429              	.LVL15:
+ 430              		.loc 1 411 25 discriminator 1 view .LVU98
+ 431 005c 1B4B     		ldr	r3, .L21+44
+ 432 005e 83ED000A 		vstr.32	s0, [r3]
+ 412:application/cmd/robot_cmd.c ****     // 根据gimbal的反馈值计算云台和底盘正方向的夹角,不需要传参,通过static
+ 413:application/cmd/robot_cmd.c ****     CalcOffsetAngle();
+ 433              		.loc 1 413 5 is_stmt 1 view .LVU99
+ 434 0062 FFF7FEFF 		bl	CalcOffsetAngle
+ 435              	.LVL16:
+ 414:application/cmd/robot_cmd.c ****     
+ 415:application/cmd/robot_cmd.c ****     // 根据遥控器左侧开关,确定当前使用的控制模式为遥控器调试还是键鼠
+ 416:application/cmd/robot_cmd.c ****     if (switch_is_down(rc_data[TEMP].rc.switch_left) || switch_is_mid(rc_data[TEMP].rc.switch_left)
+ 436              		.loc 1 416 5 view .LVU100
+ 437              		.loc 1 416 9 is_stmt 0 view .LVU101
+ 438 0066 1A4B     		ldr	r3, .L21+48
+ 439 0068 1B68     		ldr	r3, [r3]
+ 440 006a 9B7A     		ldrb	r3, [r3, #10]	@ zero_extendqisi2
+ 441              		.loc 1 416 54 view .LVU102
+ 442 006c 023B     		subs	r3, r3, #2
+ 443 006e DBB2     		uxtb	r3, r3
+ 444              		.loc 1 416 8 view .LVU103
+ 445 0070 012B     		cmp	r3, #1
+ 446 0072 11D9     		bls	.L20
+ 447              	.L18:
+ 417:application/cmd/robot_cmd.c ****         RemoteControlSet();
+ 418:application/cmd/robot_cmd.c ****     else if (switch_is_up(rc_data[TEMP].rc.switch_left)) // 遥控器左侧开关状态为[上],键
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s 			page 17
+
+
+ 419:application/cmd/robot_cmd.c ****         MouseKeySet();
+ 420:application/cmd/robot_cmd.c ****        
+ 421:application/cmd/robot_cmd.c ****     //RemoteControlSet();
+ 422:application/cmd/robot_cmd.c **** 
+ 423:application/cmd/robot_cmd.c ****     EmergencyHandler(); // 处理模块离线和遥控器急停等紧急情况
+ 448              		.loc 1 423 5 is_stmt 1 view .LVU104
+ 424:application/cmd/robot_cmd.c **** 
+ 425:application/cmd/robot_cmd.c ****     // 设置视觉发送数据,还需增加加速度和角速度数据
+ 426:application/cmd/robot_cmd.c ****     // VisionSetFlag(chassis_fetch_data.enemy_color,,chassis_fetch_data.bullet_speed)
+ 427:application/cmd/robot_cmd.c **** 
+ 428:application/cmd/robot_cmd.c ****     // 推送消息,双板通信,视觉通信等
+ 429:application/cmd/robot_cmd.c ****     // 其他应用所需的控制数据在remotecontrolsetmode和mousekeysetmode中完成设置
+ 430:application/cmd/robot_cmd.c **** #ifdef ONE_BOARD
+ 431:application/cmd/robot_cmd.c ****     PubPushMessage(chassis_cmd_pub, (void *)&chassis_cmd_send);
+ 432:application/cmd/robot_cmd.c **** #endif // ONE_BOARD
+ 433:application/cmd/robot_cmd.c **** #ifdef GIMBAL_BOARD
+ 434:application/cmd/robot_cmd.c ****     //chassis_cmd_send.vx = 100;
+ 435:application/cmd/robot_cmd.c ****      //static uint8_t i;
+ 436:application/cmd/robot_cmd.c ****      //i++;
+ 437:application/cmd/robot_cmd.c ****      //if(i==2)
+ 438:application/cmd/robot_cmd.c ****      //{
+ 439:application/cmd/robot_cmd.c ****         CANCommSend(cmd_can_comm, (void *)&chassis_cmd_send);
+ 449              		.loc 1 439 9 view .LVU105
+ 450 0074 1749     		ldr	r1, .L21+52
+ 451 0076 0A4B     		ldr	r3, .L21
+ 452 0078 1868     		ldr	r0, [r3]
+ 453 007a FFF7FEFF 		bl	CANCommSend
+ 454              	.LVL17:
+ 440:application/cmd/robot_cmd.c ****        //  i=0;
+ 441:application/cmd/robot_cmd.c ****      //}
+ 442:application/cmd/robot_cmd.c **** #endif // GIMBAL_BOARD
+ 443:application/cmd/robot_cmd.c ****     PubPushMessage(shoot_cmd_pub, (void *)&shoot_cmd_send);
+ 455              		.loc 1 443 5 view .LVU106
+ 456 007e 1649     		ldr	r1, .L21+56
+ 457 0080 164B     		ldr	r3, .L21+60
+ 458 0082 1868     		ldr	r0, [r3]
+ 459 0084 FFF7FEFF 		bl	PubPushMessage
+ 460              	.LVL18:
+ 444:application/cmd/robot_cmd.c ****     PubPushMessage(gimbal_cmd_pub, (void *)&gimbal_cmd_send);
+ 461              		.loc 1 444 5 view .LVU107
+ 462 0088 1549     		ldr	r1, .L21+64
+ 463 008a 164B     		ldr	r3, .L21+68
+ 464 008c 1868     		ldr	r0, [r3]
+ 465 008e FFF7FEFF 		bl	PubPushMessage
+ 466              	.LVL19:
+ 445:application/cmd/robot_cmd.c ****     VisionSend();
+ 467              		.loc 1 445 5 view .LVU108
+ 468 0092 FFF7FEFF 		bl	VisionSend
+ 469              	.LVL20:
+ 446:application/cmd/robot_cmd.c **** }
+ 470              		.loc 1 446 1 is_stmt 0 view .LVU109
+ 471 0096 10BD     		pop	{r4, pc}
+ 472              	.L20:
+ 417:application/cmd/robot_cmd.c ****     else if (switch_is_up(rc_data[TEMP].rc.switch_left)) // 遥控器左侧开关状态为[上],键
+ 473              		.loc 1 417 9 is_stmt 1 view .LVU110
+ 474 0098 FFF7FEFF 		bl	RemoteControlSet
+ 475              	.LVL21:
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s 			page 18
+
+
+ 476 009c EAE7     		b	.L18
+ 477              	.L22:
+ 478 009e 00BF     		.align	2
+ 479              	.L21:
+ 480 00a0 00000000 		.word	cmd_can_comm
+ 481 00a4 00000000 		.word	chassis_fetch_data
+ 482 00a8 00000000 		.word	shoot_fetch_data
+ 483 00ac 00000000 		.word	shoot_feed_sub
+ 484 00b0 00000000 		.word	gimbal_fetch_data
+ 485 00b4 00000000 		.word	gimbal_feed_sub
+ 486 00b8 00000000 		.word	buffer_delay_yaw
+ 487 00bc 00000000 		.word	delayed_total_yaw
+ 488 00c0 00000000 		.word	buffer_yaw
+ 489 00c4 00000000 		.word	aligned_total_yaw
+ 490 00c8 00000000 		.word	buffer_pitch
+ 491 00cc 00000000 		.word	aligned_total_pitch
+ 492 00d0 00000000 		.word	rc_data
+ 493 00d4 00000000 		.word	chassis_cmd_send
+ 494 00d8 00000000 		.word	shoot_cmd_send
+ 495 00dc 00000000 		.word	shoot_cmd_pub
+ 496 00e0 00000000 		.word	gimbal_cmd_send
+ 497 00e4 00000000 		.word	gimbal_cmd_pub
+ 498              		.cfi_endproc
+ 499              	.LFE403:
+ 501              		.section	.bss.angle.0,"aw",%nobits
+ 502              		.align	2
+ 505              	angle.0:
+ 506 0000 00000000 		.space	4
+ 507              		.section	.bss.delayed_total_yaw,"aw",%nobits
+ 508              		.align	2
+ 511              	delayed_total_yaw:
+ 512 0000 00000000 		.space	4
+ 513              		.section	.bss.aligned_total_pitch,"aw",%nobits
+ 514              		.align	2
+ 517              	aligned_total_pitch:
+ 518 0000 00000000 		.space	4
+ 519              		.section	.bss.aligned_total_yaw,"aw",%nobits
+ 520              		.align	2
+ 523              	aligned_total_yaw:
+ 524 0000 00000000 		.space	4
+ 525              		.section	.bss.robot_state,"aw",%nobits
+ 528              	robot_state:
+ 529 0000 00       		.space	1
+ 530              		.section	.bss.buffer_delay_yaw,"aw",%nobits
+ 531              		.align	2
+ 534              	buffer_delay_yaw:
+ 535 0000 00000000 		.space	4
+ 536              		.section	.bss.buffer_pitch,"aw",%nobits
+ 537              		.align	2
+ 540              	buffer_pitch:
+ 541 0000 00000000 		.space	4
+ 542              		.section	.bss.buffer_yaw,"aw",%nobits
+ 543              		.align	2
+ 546              	buffer_yaw:
+ 547 0000 00000000 		.space	4
+ 548              		.section	.bss.shoot_fetch_data,"aw",%nobits
+ 549              		.align	2
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s 			page 19
+
+
+ 552              	shoot_fetch_data:
+ 553 0000 00000000 		.space	11
+ 553      00000000 
+ 553      000000
+ 554              		.section	.bss.shoot_cmd_send,"aw",%nobits
+ 555              		.align	2
+ 558              	shoot_cmd_send:
+ 559 0000 00000000 		.space	11
+ 559      00000000 
+ 559      000000
+ 560              		.section	.bss.shoot_feed_sub,"aw",%nobits
+ 561              		.align	2
+ 564              	shoot_feed_sub:
+ 565 0000 00000000 		.space	4
+ 566              		.section	.bss.shoot_cmd_pub,"aw",%nobits
+ 567              		.align	2
+ 570              	shoot_cmd_pub:
+ 571 0000 00000000 		.space	4
+ 572              		.section	.bss.gimbal_fetch_data,"aw",%nobits
+ 573              		.align	2
+ 576              	gimbal_fetch_data:
+ 577 0000 00000000 		.space	40
+ 577      00000000 
+ 577      00000000 
+ 577      00000000 
+ 577      00000000 
+ 578              		.section	.bss.gimbal_cmd_send,"aw",%nobits
+ 579              		.align	2
+ 582              	gimbal_cmd_send:
+ 583 0000 00000000 		.space	13
+ 583      00000000 
+ 583      00000000 
+ 583      00
+ 584              		.section	.bss.gimbal_feed_sub,"aw",%nobits
+ 585              		.align	2
+ 588              	gimbal_feed_sub:
+ 589 0000 00000000 		.space	4
+ 590              		.section	.bss.gimbal_cmd_pub,"aw",%nobits
+ 591              		.align	2
+ 594              	gimbal_cmd_pub:
+ 595 0000 00000000 		.space	4
+ 596              		.section	.bss.vision_recv_data,"aw",%nobits
+ 597              		.align	2
+ 600              	vision_recv_data:
+ 601 0000 00000000 		.space	4
+ 602              		.section	.bss.rc_data,"aw",%nobits
+ 603              		.align	2
+ 606              	rc_data:
+ 607 0000 00000000 		.space	4
+ 608              		.section	.bss.chassis_fetch_data,"aw",%nobits
+ 609              		.align	2
+ 612              	chassis_fetch_data:
+ 613 0000 00000000 		.space	4
+ 614              		.section	.bss.chassis_cmd_send,"aw",%nobits
+ 615              		.align	2
+ 618              	chassis_cmd_send:
+ 619 0000 00000000 		.space	13
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s 			page 20
+
+
+ 619      00000000 
+ 619      00000000 
+ 619      00
+ 620              		.section	.bss.cmd_can_comm,"aw",%nobits
+ 621              		.align	2
+ 624              	cmd_can_comm:
+ 625 0000 00000000 		.space	4
+ 626              		.text
+ 627              	.Letext0:
+ 628              		.file 2 "C:/msys64/mingw64/arm-none-eabi/include/machine/_default_types.h"
+ 629              		.file 3 "C:/msys64/mingw64/arm-none-eabi/include/sys/_stdint.h"
+ 630              		.file 4 "Drivers/CMSIS/Device/ST/STM32H7xx/Include/stm32h723xx.h"
+ 631              		.file 5 "Drivers/CMSIS/Device/ST/STM32H7xx/Include/stm32h7xx.h"
+ 632              		.file 6 "Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_def.h"
+ 633              		.file 7 "Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_dma.h"
+ 634              		.file 8 "Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_fdcan.h"
+ 635              		.file 9 "Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_uart.h"
+ 636              		.file 10 "modules/imu/ins_task.h"
+ 637              		.file 11 "modules/master_machine/master_process.h"
+ 638              		.file 12 "application/robot_def.h"
+ 639              		.file 13 "Core/Inc/usart.h"
+ 640              		.file 14 "modules/remote/remote_control.h"
+ 641              		.file 15 "modules/message_center/message_center.h"
+ 642              		.file 16 "Core/Inc/fdcan.h"
+ 643              		.file 17 "bsp/can/bsp_can.h"
+ 644              		.file 18 "modules/daemon/daemon.h"
+ 645              		.file 19 "modules/buffer/buffer.h"
+ 646              		.file 20 "modules/can_comm/can_comm.h"
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s 			page 21
+
+
+DEFINED SYMBOLS
+                            *ABS*:00000000 robot_cmd.c
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:20     .text.syncWithVisionSystem:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:26     .text.syncWithVisionSystem:00000000 syncWithVisionSystem
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:39     .text.CalcOffsetAngle:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:44     .text.CalcOffsetAngle:00000000 CalcOffsetAngle
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:64     .text.CalcOffsetAngle:0000000c $d
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:612    .bss.chassis_fetch_data:00000000 chassis_fetch_data
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:505    .bss.angle.0:00000000 angle.0
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:70     .text.RemoteControlSet:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:75     .text.RemoteControlSet:00000000 RemoteControlSet
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:171    .text.RemoteControlSet:00000084 $d
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:606    .bss.rc_data:00000000 rc_data
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:618    .bss.chassis_cmd_send:00000000 chassis_cmd_send
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:582    .bss.gimbal_cmd_send:00000000 gimbal_cmd_send
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:178    .rodata.RobotCMDInit.str1.4:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:191    .text.RobotCMDInit:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:197    .text.RobotCMDInit:00000000 RobotCMDInit
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:335    .text.RobotCMDInit:000000b4 $d
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:600    .bss.vision_recv_data:00000000 vision_recv_data
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:546    .bss.buffer_yaw:00000000 buffer_yaw
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:540    .bss.buffer_pitch:00000000 buffer_pitch
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:534    .bss.buffer_delay_yaw:00000000 buffer_delay_yaw
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:594    .bss.gimbal_cmd_pub:00000000 gimbal_cmd_pub
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:588    .bss.gimbal_feed_sub:00000000 gimbal_feed_sub
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:570    .bss.shoot_cmd_pub:00000000 shoot_cmd_pub
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:564    .bss.shoot_feed_sub:00000000 shoot_feed_sub
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:624    .bss.cmd_can_comm:00000000 cmd_can_comm
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:528    .bss.robot_state:00000000 robot_state
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:558    .bss.shoot_cmd_send:00000000 shoot_cmd_send
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:360    .text.RobotCMDTask:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:366    .text.RobotCMDTask:00000000 RobotCMDTask
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:480    .text.RobotCMDTask:000000a0 $d
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:552    .bss.shoot_fetch_data:00000000 shoot_fetch_data
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:576    .bss.gimbal_fetch_data:00000000 gimbal_fetch_data
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:511    .bss.delayed_total_yaw:00000000 delayed_total_yaw
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:523    .bss.aligned_total_yaw:00000000 aligned_total_yaw
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:517    .bss.aligned_total_pitch:00000000 aligned_total_pitch
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:502    .bss.angle.0:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:508    .bss.delayed_total_yaw:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:514    .bss.aligned_total_pitch:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:520    .bss.aligned_total_yaw:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:529    .bss.robot_state:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:531    .bss.buffer_delay_yaw:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:537    .bss.buffer_pitch:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:543    .bss.buffer_yaw:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:549    .bss.shoot_fetch_data:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:555    .bss.shoot_cmd_send:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:561    .bss.shoot_feed_sub:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:567    .bss.shoot_cmd_pub:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:573    .bss.gimbal_fetch_data:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:579    .bss.gimbal_cmd_send:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:585    .bss.gimbal_feed_sub:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:591    .bss.gimbal_cmd_pub:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:597    .bss.vision_recv_data:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:603    .bss.rc_data:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:609    .bss.chassis_fetch_data:00000000 $d
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s 			page 22
+
+
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:615    .bss.chassis_cmd_send:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\cconya7z.s:621    .bss.cmd_can_comm:00000000 $d
+
+UNDEFINED SYMBOLS
+RemoteControlInit
+VisionInit
+BUFRegister
+PubRegister
+SubRegister
+CANCommInit
+huart5
+huart9
+hfdcan1
+CANCommGet
+SubGetMessage
+BUFUpdata
+CANCommSend
+PubPushMessage
+VisionSend

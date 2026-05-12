@@ -1,0 +1,995 @@
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccUOwxyf.s 			page 1
+
+
+   1              		.cpu cortex-m7
+   2              		.arch armv7e-m
+   3              		.fpu fpv5-d16
+   4              		.eabi_attribute 28, 1
+   5              		.eabi_attribute 20, 1
+   6              		.eabi_attribute 21, 1
+   7              		.eabi_attribute 23, 3
+   8              		.eabi_attribute 24, 1
+   9              		.eabi_attribute 25, 1
+  10              		.eabi_attribute 26, 1
+  11              		.eabi_attribute 30, 1
+  12              		.eabi_attribute 34, 1
+  13              		.eabi_attribute 18, 4
+  14              		.file	"rm_referee.c"
+  15              		.text
+  16              	.Ltext0:
+  17              		.cfi_sections	.debug_frame
+  18              		.file 1 "modules/referee/rm_referee.c"
+  19              		.section	.text.RefereeLostCallback,"ax",%progbits
+  20              		.align	1
+  21              		.syntax unified
+  22              		.thumb
+  23              		.thumb_func
+  25              	RefereeLostCallback:
+  26              	.LVL0:
+  27              	.LFB404:
+   1:modules/referee/rm_referee.c **** /**
+   2:modules/referee/rm_referee.c ****  * @file rm_referee.C
+   3:modules/referee/rm_referee.c ****  * @author kidneygood (you@domain.com)
+   4:modules/referee/rm_referee.c ****  * @brief
+   5:modules/referee/rm_referee.c ****  * @version 0.1
+   6:modules/referee/rm_referee.c ****  * @date 2022-11-18
+   7:modules/referee/rm_referee.c ****  *
+   8:modules/referee/rm_referee.c ****  * @copyright Copyright (c) 2022
+   9:modules/referee/rm_referee.c ****  *
+  10:modules/referee/rm_referee.c ****  */
+  11:modules/referee/rm_referee.c **** 
+  12:modules/referee/rm_referee.c **** #include "rm_referee.h"
+  13:modules/referee/rm_referee.c **** #include "string.h"
+  14:modules/referee/rm_referee.c **** #include "crc_ref.h"
+  15:modules/referee/rm_referee.c **** #include "bsp_usart.h"
+  16:modules/referee/rm_referee.c **** #include "task.h"
+  17:modules/referee/rm_referee.c **** #include "daemon.h"
+  18:modules/referee/rm_referee.c **** #include "bsp_log.h"
+  19:modules/referee/rm_referee.c **** #include "cmsis_os.h"
+  20:modules/referee/rm_referee.c **** 
+  21:modules/referee/rm_referee.c **** #define RE_RX_BUFFER_SIZE 255u // 裁判系统接收缓冲区大小
+  22:modules/referee/rm_referee.c **** 
+  23:modules/referee/rm_referee.c **** static USARTInstance *referee_usart_instance; // 裁判系统串口实例
+  24:modules/referee/rm_referee.c **** static DaemonInstance *referee_daemon;		  // 裁判系统守护进程
+  25:modules/referee/rm_referee.c **** static referee_info_t referee_info;			  // 裁判系统数据
+  26:modules/referee/rm_referee.c **** 
+  27:modules/referee/rm_referee.c **** 
+  28:modules/referee/rm_referee.c **** 
+  29:modules/referee/rm_referee.c **** /**
+  30:modules/referee/rm_referee.c ****  * @brief  读取裁判数据,中断中读取保证速度
+  31:modules/referee/rm_referee.c ****  * @param  buff: 读取到的裁判系统原始数据
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccUOwxyf.s 			page 2
+
+
+  32:modules/referee/rm_referee.c ****  * @retval 是否对正误判断做处理
+  33:modules/referee/rm_referee.c ****  * @attention  在此判断帧头和CRC校验,无误再写入数据，不重复判断帧头
+  34:modules/referee/rm_referee.c ****  */
+  35:modules/referee/rm_referee.c **** static void JudgeReadData(uint8_t *buff)
+  36:modules/referee/rm_referee.c **** {
+  37:modules/referee/rm_referee.c **** 	uint16_t judge_length; // 统计一帧数据长度
+  38:modules/referee/rm_referee.c **** 	if (buff == NULL)	   // 空数据包，则不作任何处理
+  39:modules/referee/rm_referee.c **** 		return;
+  40:modules/referee/rm_referee.c **** 
+  41:modules/referee/rm_referee.c **** 	// 写入帧头数据(5-byte),用于判断是否开始存储裁判数据
+  42:modules/referee/rm_referee.c **** 	memcpy(&referee_info.FrameHeader, buff, LEN_HEADER);
+  43:modules/referee/rm_referee.c **** 
+  44:modules/referee/rm_referee.c **** 	// 判断帧头数据(0)是否为0xA5
+  45:modules/referee/rm_referee.c **** 	if (buff[SOF] == REFEREE_SOF)
+  46:modules/referee/rm_referee.c **** 	{
+  47:modules/referee/rm_referee.c **** 		// 帧头CRC8校验
+  48:modules/referee/rm_referee.c **** 		if (Verify_CRC8_Check_Sum(buff, LEN_HEADER) == TRUE)
+  49:modules/referee/rm_referee.c **** 		{
+  50:modules/referee/rm_referee.c **** 			// 统计一帧数据长度(byte),用于CR16校验
+  51:modules/referee/rm_referee.c **** 			judge_length = buff[DATA_LENGTH] + LEN_HEADER + LEN_CMDID + LEN_TAIL;
+  52:modules/referee/rm_referee.c **** 			// 帧尾CRC16校验
+  53:modules/referee/rm_referee.c **** 			if (Verify_CRC16_Check_Sum(buff, judge_length) == TRUE)
+  54:modules/referee/rm_referee.c **** 			{
+  55:modules/referee/rm_referee.c **** 				// 2个8位拼成16位int
+  56:modules/referee/rm_referee.c **** 				referee_info.CmdID = (buff[6] << 8 | buff[5]);
+  57:modules/referee/rm_referee.c **** 				// 解析数据命令码,将数据拷贝到相应结构体中(注意拷贝数据的长度)
+  58:modules/referee/rm_referee.c **** 				// 第8个字节开始才是数据 data=7
+  59:modules/referee/rm_referee.c **** 				switch (referee_info.CmdID)
+  60:modules/referee/rm_referee.c **** 				{
+  61:modules/referee/rm_referee.c **** 				case ID_custom_robot_data :
+  62:modules/referee/rm_referee.c **** 				memcpy(&referee_info.custom_robotInfo, (buff + DATA_Offset), LEN_custom_robot_data_t);
+  63:modules/referee/rm_referee.c **** 					break;
+  64:modules/referee/rm_referee.c **** 				case ID_game_state: // 0x0001
+  65:modules/referee/rm_referee.c **** 					memcpy(&referee_info.GameState, (buff + DATA_Offset), LEN_game_state);
+  66:modules/referee/rm_referee.c **** 					break;
+  67:modules/referee/rm_referee.c **** 				case ID_game_result: // 0x0002
+  68:modules/referee/rm_referee.c **** 					memcpy(&referee_info.GameResult, (buff + DATA_Offset), LEN_game_result);
+  69:modules/referee/rm_referee.c **** 					break;
+  70:modules/referee/rm_referee.c **** 				case ID_game_robot_survivors: // 0x0003
+  71:modules/referee/rm_referee.c **** 					memcpy(&referee_info.GameRobotHP, (buff + DATA_Offset), LEN_game_robot_HP);
+  72:modules/referee/rm_referee.c **** 					break;
+  73:modules/referee/rm_referee.c **** 				case ID_event_data: // 0x0101
+  74:modules/referee/rm_referee.c **** 					memcpy(&referee_info.EventData, (buff + DATA_Offset), LEN_event_data);
+  75:modules/referee/rm_referee.c **** 					break;
+  76:modules/referee/rm_referee.c **** 				//case ID_supply_projectile_action: // 0x0102
+  77:modules/referee/rm_referee.c **** 				//	memcpy(&referee_info.SupplyProjectileAction, (buff + DATA_Offset), LEN_supply_projectile_act
+  78:modules/referee/rm_referee.c **** 				//	break;
+  79:modules/referee/rm_referee.c **** 				case ID_referee_warning: // 0x0104
+  80:modules/referee/rm_referee.c ****             		memcpy(&referee_info.RefereeWarning, (buff + DATA_Offset), LEN_referee_warning);
+  81:modules/referee/rm_referee.c ****             		break;
+  82:modules/referee/rm_referee.c ****         		case ID_dart_info: // 0x0105
+  83:modules/referee/rm_referee.c ****             		memcpy(&referee_info.DartInfo, (buff + DATA_Offset), LEN_dart_info);
+  84:modules/referee/rm_referee.c ****             		break;
+  85:modules/referee/rm_referee.c **** 				case ID_game_robot_state: // 0x0201
+  86:modules/referee/rm_referee.c **** 					memcpy(&referee_info.GameRobotState, (buff + DATA_Offset), LEN_game_robot_state);
+  87:modules/referee/rm_referee.c **** 					break;
+  88:modules/referee/rm_referee.c **** 				case ID_power_heat_data: // 0x0202
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccUOwxyf.s 			page 3
+
+
+  89:modules/referee/rm_referee.c **** 					memcpy(&referee_info.PowerHeatData, (buff + DATA_Offset), LEN_power_heat_data);
+  90:modules/referee/rm_referee.c **** 					break;
+  91:modules/referee/rm_referee.c **** 				case ID_game_robot_pos: // 0x0203
+  92:modules/referee/rm_referee.c **** 					memcpy(&referee_info.GameRobotPos, (buff + DATA_Offset), LEN_game_robot_pos);
+  93:modules/referee/rm_referee.c **** 					break;
+  94:modules/referee/rm_referee.c **** 				case ID_buff_musk: // 0x0204
+  95:modules/referee/rm_referee.c **** 					memcpy(&referee_info.Buff, (buff + DATA_Offset), LEN_buff_musk);
+  96:modules/referee/rm_referee.c **** 					break;
+  97:modules/referee/rm_referee.c **** 				case ID_aerial_robot_energy: // 0x0205
+  98:modules/referee/rm_referee.c **** 					memcpy(&referee_info.AerialRobotEnergy, (buff + DATA_Offset), LEN_aerial_robot_energy);
+  99:modules/referee/rm_referee.c **** 					break;
+ 100:modules/referee/rm_referee.c **** 				case ID_robot_hurt: // 0x0206
+ 101:modules/referee/rm_referee.c **** 					memcpy(&referee_info.RobotHurt, (buff + DATA_Offset), LEN_robot_hurt);
+ 102:modules/referee/rm_referee.c **** 					break;
+ 103:modules/referee/rm_referee.c **** 				case ID_shoot_data: // 0x0207
+ 104:modules/referee/rm_referee.c **** 					memcpy(&referee_info.ShootData, (buff + DATA_Offset), LEN_shoot_data);
+ 105:modules/referee/rm_referee.c **** 					break;
+ 106:modules/referee/rm_referee.c **** 				case ID_projectile_allowance: // 0x0208
+ 107:modules/referee/rm_referee.c **** 					memcpy(&referee_info.ProjectileAllowance, (buff + DATA_Offset), LEN_projectile_allowance);
+ 108:modules/referee/rm_referee.c **** 					break;
+ 109:modules/referee/rm_referee.c **** 				case ID_rfid_status: // 0x0209
+ 110:modules/referee/rm_referee.c **** 					memcpy(&referee_info.RfidStatus, (buff + DATA_Offset), LEN_rfid_status);
+ 111:modules/referee/rm_referee.c **** 					break;
+ 112:modules/referee/rm_referee.c **** 				case ID_dart_client_cmd: // 0x020A
+ 113:modules/referee/rm_referee.c **** 				 	memcpy(&referee_info.DartClientCmd, (buff + DATA_Offset), LEN_dart_client_cmd);
+ 114:modules/referee/rm_referee.c **** 				 	break;
+ 115:modules/referee/rm_referee.c **** 				case ID_ground_robot_position: // 0x020B
+ 116:modules/referee/rm_referee.c **** 					memcpy(&referee_info.GroundRobotPosition, (buff + DATA_Offset), LEN_ground_robot_position);
+ 117:modules/referee/rm_referee.c **** 					break;
+ 118:modules/referee/rm_referee.c **** 				case ID_radar_mark_progress: // 0x020C
+ 119:modules/referee/rm_referee.c **** 					memcpy(&referee_info.RadarMarkProgress, (buff + DATA_Offset), LEN_radar_mark_progress);
+ 120:modules/referee/rm_referee.c **** 					break;
+ 121:modules/referee/rm_referee.c **** 				case ID_sentry_info: // 0x020D
+ 122:modules/referee/rm_referee.c **** 					memcpy(&referee_info.SentryInfo, (buff + DATA_Offset), LEN_sentry_info);
+ 123:modules/referee/rm_referee.c **** 					break;
+ 124:modules/referee/rm_referee.c **** 				case ID_radar_info: // 0x020E
+ 125:modules/referee/rm_referee.c **** 					memcpy(&referee_info.RadarInfo, (buff + DATA_Offset), LEN_radar_info);
+ 126:modules/referee/rm_referee.c **** 					break;
+ 127:modules/referee/rm_referee.c **** 				case ID_student_interactive: // 0x0301   syhtodo接收代码未测试
+ 128:modules/referee/rm_referee.c **** 					memcpy(&referee_info.ReceiveData, (buff + DATA_Offset), LEN_receive_data);
+ 129:modules/referee/rm_referee.c **** 					break;
+ 130:modules/referee/rm_referee.c **** 				}
+ 131:modules/referee/rm_referee.c **** 			}
+ 132:modules/referee/rm_referee.c **** 		}
+ 133:modules/referee/rm_referee.c **** 		// 首地址加帧长度,指向CRC16下一字节,用来判断是否为0xA5,从而判断一个数�
+ 134:modules/referee/rm_referee.c **** 		if (*(buff + sizeof(xFrameHeader) + LEN_CMDID + referee_info.FrameHeader.DataLength + LEN_TAIL) =
+ 135:modules/referee/rm_referee.c **** 		{ // 如果一个数据包出现了多帧数据,则再次调用解析函数,直到所有数据包
+ 136:modules/referee/rm_referee.c **** 			JudgeReadData(buff + sizeof(xFrameHeader) + LEN_CMDID + referee_info.FrameHeader.DataLength + LE
+ 137:modules/referee/rm_referee.c **** 		}
+ 138:modules/referee/rm_referee.c **** 	}
+ 139:modules/referee/rm_referee.c **** }
+ 140:modules/referee/rm_referee.c **** 
+ 141:modules/referee/rm_referee.c **** /*裁判系统串口接收回调函数,解析数据 */
+ 142:modules/referee/rm_referee.c **** static void RefereeRxCallback()
+ 143:modules/referee/rm_referee.c **** {
+ 144:modules/referee/rm_referee.c **** 	DaemonReload(referee_daemon);
+ 145:modules/referee/rm_referee.c **** 	JudgeReadData(referee_usart_instance->recv_buff);
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccUOwxyf.s 			page 4
+
+
+ 146:modules/referee/rm_referee.c **** }
+ 147:modules/referee/rm_referee.c **** // 裁判系统丢失回调函数,重新初始化裁判系统串口
+ 148:modules/referee/rm_referee.c **** static void RefereeLostCallback(void *arg)
+ 149:modules/referee/rm_referee.c **** {
+  28              		.loc 1 149 1 view -0
+  29              		.cfi_startproc
+  30              		@ args = 0, pretend = 0, frame = 0
+  31              		@ frame_needed = 0, uses_anonymous_args = 0
+  32              		.loc 1 149 1 is_stmt 0 view .LVU1
+  33 0000 08B5     		push	{r3, lr}
+  34              	.LCFI0:
+  35              		.cfi_def_cfa_offset 8
+  36              		.cfi_offset 3, -8
+  37              		.cfi_offset 14, -4
+ 150:modules/referee/rm_referee.c **** 	USARTServiceInit(referee_usart_instance);
+  38              		.loc 1 150 2 is_stmt 1 view .LVU2
+  39 0002 024B     		ldr	r3, .L3
+  40 0004 1868     		ldr	r0, [r3]
+  41              	.LVL1:
+  42              		.loc 1 150 2 is_stmt 0 view .LVU3
+  43 0006 FFF7FEFF 		bl	USARTServiceInit
+  44              	.LVL2:
+ 151:modules/referee/rm_referee.c **** 	LOGWARNING("[rm_ref] lost referee data");
+  45              		.loc 1 151 42 is_stmt 1 view .LVU4
+ 152:modules/referee/rm_referee.c **** }
+  46              		.loc 1 152 1 is_stmt 0 view .LVU5
+  47 000a 08BD     		pop	{r3, pc}
+  48              	.L4:
+  49              		.align	2
+  50              	.L3:
+  51 000c 00000000 		.word	referee_usart_instance
+  52              		.cfi_endproc
+  53              	.LFE404:
+  55              		.section	.text.JudgeReadData,"ax",%progbits
+  56              		.align	1
+  57              		.syntax unified
+  58              		.thumb
+  59              		.thumb_func
+  61              	JudgeReadData:
+  62              	.LVL3:
+  63              	.LFB402:
+  36:modules/referee/rm_referee.c **** 	uint16_t judge_length; // 统计一帧数据长度
+  64              		.loc 1 36 1 is_stmt 1 view -0
+  65              		.cfi_startproc
+  66              		@ args = 0, pretend = 0, frame = 0
+  67              		@ frame_needed = 0, uses_anonymous_args = 0
+  37:modules/referee/rm_referee.c **** 	if (buff == NULL)	   // 空数据包，则不作任何处理
+  68              		.loc 1 37 2 view .LVU7
+  38:modules/referee/rm_referee.c **** 		return;
+  69              		.loc 1 38 2 view .LVU8
+  38:modules/referee/rm_referee.c **** 		return;
+  70              		.loc 1 38 5 is_stmt 0 view .LVU9
+  71 0000 0028     		cmp	r0, #0
+  72 0002 00F06F81 		beq	.L36
+  36:modules/referee/rm_referee.c **** 	uint16_t judge_length; // 统计一帧数据长度
+  73              		.loc 1 36 1 view .LVU10
+  74 0006 38B5     		push	{r3, r4, r5, lr}
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccUOwxyf.s 			page 5
+
+
+  75              	.LCFI1:
+  76              		.cfi_def_cfa_offset 16
+  77              		.cfi_offset 3, -16
+  78              		.cfi_offset 4, -12
+  79              		.cfi_offset 5, -8
+  80              		.cfi_offset 14, -4
+  81 0008 0446     		mov	r4, r0
+  42:modules/referee/rm_referee.c **** 
+  82              		.loc 1 42 2 is_stmt 1 view .LVU11
+  83 000a B74B     		ldr	r3, .L42
+  84 000c 0268     		ldr	r2, [r0]	@ unaligned
+  85 000e C3F80720 		str	r2, [r3, #7]	@ unaligned
+  86 0012 0279     		ldrb	r2, [r0, #4]	@ zero_extendqisi2
+  87 0014 DA72     		strb	r2, [r3, #11]
+  45:modules/referee/rm_referee.c **** 	{
+  88              		.loc 1 45 2 view .LVU12
+  45:modules/referee/rm_referee.c **** 	{
+  89              		.loc 1 45 10 is_stmt 0 view .LVU13
+  90 0016 0378     		ldrb	r3, [r0]	@ zero_extendqisi2
+  45:modules/referee/rm_referee.c **** 	{
+  91              		.loc 1 45 5 view .LVU14
+  92 0018 A52B     		cmp	r3, #165
+  93 001a 00D0     		beq	.L39
+  94              	.LVL4:
+  95              	.L5:
+ 139:modules/referee/rm_referee.c **** 
+  96              		.loc 1 139 1 view .LVU15
+  97 001c 38BD     		pop	{r3, r4, r5, pc}
+  98              	.LVL5:
+  99              	.L39:
+  48:modules/referee/rm_referee.c **** 		{
+ 100              		.loc 1 48 3 is_stmt 1 view .LVU16
+  48:modules/referee/rm_referee.c **** 		{
+ 101              		.loc 1 48 7 is_stmt 0 view .LVU17
+ 102 001e 0521     		movs	r1, #5
+ 103 0020 FFF7FEFF 		bl	Verify_CRC8_Check_Sum
+ 104              	.LVL6:
+  48:modules/referee/rm_referee.c **** 		{
+ 105              		.loc 1 48 6 discriminator 1 view .LVU18
+ 106 0024 0128     		cmp	r0, #1
+ 107 0026 09D0     		beq	.L40
+ 108              	.L7:
+ 134:modules/referee/rm_referee.c **** 		{ // 如果一个数据包出现了多帧数据,则再次调用解析函数,直到所有数据包
+ 109              		.loc 1 134 3 is_stmt 1 view .LVU19
+ 134:modules/referee/rm_referee.c **** 		{ // 如果一个数据包出现了多帧数据,则再次调用解析函数,直到所有数据包
+ 110              		.loc 1 134 75 is_stmt 0 view .LVU20
+ 111 0028 AF4B     		ldr	r3, .L42
+ 112 002a 1B89     		ldrh	r3, [r3, #8]
+ 134:modules/referee/rm_referee.c **** 		{ // 如果一个数据包出现了多帧数据,则再次调用解析函数,直到所有数据包
+ 113              		.loc 1 134 87 view .LVU21
+ 114 002c 0933     		adds	r3, r3, #9
+ 115 002e E018     		adds	r0, r4, r3
+ 134:modules/referee/rm_referee.c **** 		{ // 如果一个数据包出现了多帧数据,则再次调用解析函数,直到所有数据包
+ 116              		.loc 1 134 7 view .LVU22
+ 117 0030 E35C     		ldrb	r3, [r4, r3]	@ zero_extendqisi2
+ 134:modules/referee/rm_referee.c **** 		{ // 如果一个数据包出现了多帧数据,则再次调用解析函数,直到所有数据包
+ 118              		.loc 1 134 6 view .LVU23
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccUOwxyf.s 			page 6
+
+
+ 119 0032 A52B     		cmp	r3, #165
+ 120 0034 F2D1     		bne	.L5
+ 136:modules/referee/rm_referee.c **** 		}
+ 121              		.loc 1 136 4 is_stmt 1 view .LVU24
+ 122 0036 FFF7E3FF 		bl	JudgeReadData
+ 123              	.LVL7:
+ 124 003a EFE7     		b	.L5
+ 125              	.L40:
+  51:modules/referee/rm_referee.c **** 			// 帧尾CRC16校验
+ 126              		.loc 1 51 4 view .LVU25
+  51:modules/referee/rm_referee.c **** 			// 帧尾CRC16校验
+ 127              		.loc 1 51 23 is_stmt 0 view .LVU26
+ 128 003c 6178     		ldrb	r1, [r4, #1]	@ zero_extendqisi2
+ 129              	.LVL8:
+  53:modules/referee/rm_referee.c **** 			{
+ 130              		.loc 1 53 4 is_stmt 1 view .LVU27
+  53:modules/referee/rm_referee.c **** 			{
+ 131              		.loc 1 53 8 is_stmt 0 view .LVU28
+ 132 003e 0931     		adds	r1, r1, #9
+ 133              	.LVL9:
+  53:modules/referee/rm_referee.c **** 			{
+ 134              		.loc 1 53 8 view .LVU29
+ 135 0040 2046     		mov	r0, r4
+ 136 0042 FFF7FEFF 		bl	Verify_CRC16_Check_Sum
+ 137              	.LVL10:
+  53:modules/referee/rm_referee.c **** 			{
+ 138              		.loc 1 53 7 discriminator 1 view .LVU30
+ 139 0046 0128     		cmp	r0, #1
+ 140 0048 EED1     		bne	.L7
+  56:modules/referee/rm_referee.c **** 				// 解析数据命令码,将数据拷贝到相应结构体中(注意拷贝数据的长度)
+ 141              		.loc 1 56 5 is_stmt 1 view .LVU31
+  56:modules/referee/rm_referee.c **** 				// 解析数据命令码,将数据拷贝到相应结构体中(注意拷贝数据的长度)
+ 142              		.loc 1 56 31 is_stmt 0 view .LVU32
+ 143 004a A279     		ldrb	r2, [r4, #6]	@ zero_extendqisi2
+  56:modules/referee/rm_referee.c **** 				// 解析数据命令码,将数据拷贝到相应结构体中(注意拷贝数据的长度)
+ 144              		.loc 1 56 46 view .LVU33
+ 145 004c 6379     		ldrb	r3, [r4, #5]	@ zero_extendqisi2
+  56:modules/referee/rm_referee.c **** 				// 解析数据命令码,将数据拷贝到相应结构体中(注意拷贝数据的长度)
+ 146              		.loc 1 56 40 view .LVU34
+ 147 004e 43EA0223 		orr	r3, r3, r2, lsl #8
+  56:modules/referee/rm_referee.c **** 				// 解析数据命令码,将数据拷贝到相应结构体中(注意拷贝数据的长度)
+ 148              		.loc 1 56 24 view .LVU35
+ 149 0052 A54A     		ldr	r2, .L42
+ 150 0054 9381     		strh	r3, [r2, #12]	@ movhi
+  59:modules/referee/rm_referee.c **** 				{
+ 151              		.loc 1 59 5 is_stmt 1 view .LVU36
+ 152 0056 40F20E22 		movw	r2, #526
+ 153 005a 9342     		cmp	r3, r2
+ 154 005c 42D8     		bhi	.L8
+ 155 005e B3F5007F 		cmp	r3, #512
+ 156 0062 13D9     		bls	.L41
+ 157 0064 A3F20123 		subw	r3, r3, #513
+ 158 0068 0D2B     		cmp	r3, #13
+ 159 006a DDD8     		bhi	.L7
+ 160 006c DFE813F0 		tbh	[pc, r3, lsl #1]
+ 161              	.L16:
+ 162 0070 9900     		.2byte	(.L29-.L16)/2
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccUOwxyf.s 			page 7
+
+
+ 163 0072 A400     		.2byte	(.L28-.L16)/2
+ 164 0074 B600     		.2byte	(.L27-.L16)/2
+ 165 0076 C400     		.2byte	(.L26-.L16)/2
+ 166 0078 CE00     		.2byte	(.L25-.L16)/2
+ 167 007a D300     		.2byte	(.L24-.L16)/2
+ 168 007c D800     		.2byte	(.L23-.L16)/2
+ 169 007e E500     		.2byte	(.L22-.L16)/2
+ 170 0080 EF00     		.2byte	(.L21-.L16)/2
+ 171 0082 F800     		.2byte	(.L20-.L16)/2
+ 172 0084 0201     		.2byte	(.L19-.L16)/2
+ 173 0086 1901     		.2byte	(.L18-.L16)/2
+ 174 0088 1F01     		.2byte	(.L17-.L16)/2
+ 175 008a 2901     		.2byte	(.L15-.L16)/2
+ 176              		.p2align 1
+ 177              	.L41:
+ 178 008c 40F20112 		movw	r2, #257
+ 179 0090 9342     		cmp	r3, r2
+ 180 0092 78D0     		beq	.L10
+ 181 0094 B3F5817F 		cmp	r3, #258
+ 182 0098 14D2     		bcs	.L11
+ 183 009a 022B     		cmp	r3, #2
+ 184 009c 4DD0     		beq	.L12
+ 185 009e 032B     		cmp	r3, #3
+ 186 00a0 4FD0     		beq	.L13
+ 187 00a2 012B     		cmp	r3, #1
+ 188 00a4 C0D1     		bne	.L7
+  65:modules/referee/rm_referee.c **** 					break;
+ 189              		.loc 1 65 6 view .LVU37
+ 190 00a6 904B     		ldr	r3, .L42
+ 191 00a8 D4F80710 		ldr	r1, [r4, #7]	@ unaligned
+ 192 00ac D4F80B20 		ldr	r2, [r4, #11]	@ unaligned
+ 193 00b0 C3F80E10 		str	r1, [r3, #14]	@ unaligned
+ 194 00b4 C3F81220 		str	r2, [r3, #18]	@ unaligned
+ 195 00b8 B4F80F10 		ldrh	r1, [r4, #15]	@ unaligned
+ 196 00bc 627C     		ldrb	r2, [r4, #17]	@ zero_extendqisi2
+ 197 00be D982     		strh	r1, [r3, #22]	@ unaligned
+ 198 00c0 1A76     		strb	r2, [r3, #24]
+  66:modules/referee/rm_referee.c **** 				case ID_game_result: // 0x0002
+ 199              		.loc 1 66 6 view .LVU38
+ 200 00c2 B1E7     		b	.L7
+ 201              	.L11:
+  59:modules/referee/rm_referee.c **** 				{
+ 202              		.loc 1 59 5 is_stmt 0 view .LVU39
+ 203 00c4 B3F5827F 		cmp	r3, #260
+ 204 00c8 63D0     		beq	.L30
+ 205 00ca 40F20512 		movw	r2, #261
+ 206 00ce 9342     		cmp	r3, r2
+ 207 00d0 AAD1     		bne	.L7
+  83:modules/referee/rm_referee.c ****             		break;
+ 208              		.loc 1 83 15 is_stmt 1 view .LVU40
+ 209 00d2 854B     		ldr	r3, .L42
+ 210 00d4 B4F80710 		ldrh	r1, [r4, #7]	@ unaligned
+ 211 00d8 627A     		ldrb	r2, [r4, #9]	@ zero_extendqisi2
+ 212 00da A3F84110 		strh	r1, [r3, #65]	@ unaligned
+ 213 00de 83F84320 		strb	r2, [r3, #67]
+  84:modules/referee/rm_referee.c **** 				case ID_game_robot_state: // 0x0201
+ 214              		.loc 1 84 15 view .LVU41
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccUOwxyf.s 			page 8
+
+
+ 215 00e2 A1E7     		b	.L7
+ 216              	.L8:
+  59:modules/referee/rm_referee.c **** 				{
+ 217              		.loc 1 59 5 is_stmt 0 view .LVU42
+ 218 00e4 40F20132 		movw	r2, #769
+ 219 00e8 9342     		cmp	r3, r2
+ 220 00ea 00F0EF80 		beq	.L32
+ 221 00ee 40F20232 		movw	r2, #770
+ 222 00f2 9342     		cmp	r3, r2
+ 223 00f4 98D1     		bne	.L7
+  62:modules/referee/rm_referee.c **** 					break;
+ 224              		.loc 1 62 5 is_stmt 1 view .LVU43
+ 225 00f6 7C4B     		ldr	r3, .L42
+ 226 00f8 D4F80700 		ldr	r0, [r4, #7]	@ unaligned
+ 227 00fc D4F80B10 		ldr	r1, [r4, #11]	@ unaligned
+ 228 0100 D4F80F20 		ldr	r2, [r4, #15]	@ unaligned
+ 229 0104 D4F813C0 		ldr	ip, [r4, #19]	@ unaligned
+ 230 0108 C3F8C200 		str	r0, [r3, #194]	@ unaligned
+ 231 010c C3F8C610 		str	r1, [r3, #198]	@ unaligned
+ 232 0110 C3F8CA20 		str	r2, [r3, #202]	@ unaligned
+ 233 0114 C3F8CEC0 		str	ip, [r3, #206]	@ unaligned
+ 234 0118 D4F81700 		ldr	r0, [r4, #23]	@ unaligned
+ 235 011c D4F81B10 		ldr	r1, [r4, #27]	@ unaligned
+ 236 0120 D4F81F20 		ldr	r2, [r4, #31]	@ unaligned
+ 237 0124 C3F8D200 		str	r0, [r3, #210]	@ unaligned
+ 238 0128 C3F8D610 		str	r1, [r3, #214]	@ unaligned
+ 239 012c C3F8DA20 		str	r2, [r3, #218]	@ unaligned
+ 240 0130 B4F82320 		ldrh	r2, [r4, #35]	@ unaligned
+ 241 0134 A3F8DE20 		strh	r2, [r3, #222]	@ unaligned
+  63:modules/referee/rm_referee.c **** 				case ID_game_state: // 0x0001
+ 242              		.loc 1 63 6 view .LVU44
+ 243 0138 76E7     		b	.L7
+ 244              	.L12:
+  68:modules/referee/rm_referee.c **** 					break;
+ 245              		.loc 1 68 6 view .LVU45
+ 246 013a E279     		ldrb	r2, [r4, #7]	@ zero_extendqisi2
+ 247 013c 6A4B     		ldr	r3, .L42
+ 248 013e 5A76     		strb	r2, [r3, #25]
+  69:modules/referee/rm_referee.c **** 				case ID_game_robot_survivors: // 0x0003
+ 249              		.loc 1 69 6 view .LVU46
+ 250 0140 72E7     		b	.L7
+ 251              	.L13:
+  71:modules/referee/rm_referee.c **** 					break;
+ 252              		.loc 1 71 6 view .LVU47
+ 253 0142 694B     		ldr	r3, .L42
+ 254 0144 D4F807C0 		ldr	ip, [r4, #7]	@ unaligned
+ 255 0148 D4F80B00 		ldr	r0, [r4, #11]	@ unaligned
+ 256 014c D4F80F10 		ldr	r1, [r4, #15]	@ unaligned
+ 257 0150 D4F81320 		ldr	r2, [r4, #19]	@ unaligned
+ 258 0154 C3F81AC0 		str	ip, [r3, #26]	@ unaligned
+ 259 0158 C3F81E00 		str	r0, [r3, #30]	@ unaligned
+ 260 015c C3F82210 		str	r1, [r3, #34]	@ unaligned
+ 261 0160 C3F82620 		str	r2, [r3, #38]	@ unaligned
+ 262 0164 D4F817C0 		ldr	ip, [r4, #23]	@ unaligned
+ 263 0168 D4F81B00 		ldr	r0, [r4, #27]	@ unaligned
+ 264 016c D4F81F10 		ldr	r1, [r4, #31]	@ unaligned
+ 265 0170 D4F82320 		ldr	r2, [r4, #35]	@ unaligned
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccUOwxyf.s 			page 9
+
+
+ 266 0174 C3F82AC0 		str	ip, [r3, #42]	@ unaligned
+ 267 0178 C3F82E00 		str	r0, [r3, #46]	@ unaligned
+ 268 017c C3F83210 		str	r1, [r3, #50]	@ unaligned
+ 269 0180 C3F83620 		str	r2, [r3, #54]	@ unaligned
+  72:modules/referee/rm_referee.c **** 				case ID_event_data: // 0x0101
+ 270              		.loc 1 72 6 view .LVU48
+ 271 0184 50E7     		b	.L7
+ 272              	.L10:
+  74:modules/referee/rm_referee.c **** 					break;
+ 273              		.loc 1 74 6 view .LVU49
+ 274 0186 D4F80720 		ldr	r2, [r4, #7]	@ unaligned
+ 275 018a 574B     		ldr	r3, .L42
+ 276 018c C3F83A20 		str	r2, [r3, #58]	@ unaligned
+  75:modules/referee/rm_referee.c **** 				//case ID_supply_projectile_action: // 0x0102
+ 277              		.loc 1 75 6 view .LVU50
+ 278 0190 4AE7     		b	.L7
+ 279              	.L30:
+  80:modules/referee/rm_referee.c ****             		break;
+ 280              		.loc 1 80 15 view .LVU51
+ 281 0192 554B     		ldr	r3, .L42
+ 282 0194 B4F80710 		ldrh	r1, [r4, #7]	@ unaligned
+ 283 0198 627A     		ldrb	r2, [r4, #9]	@ zero_extendqisi2
+ 284 019a D987     		strh	r1, [r3, #62]	@ unaligned
+ 285 019c 83F84020 		strb	r2, [r3, #64]
+  81:modules/referee/rm_referee.c ****         		case ID_dart_info: // 0x0105
+ 286              		.loc 1 81 15 view .LVU52
+ 287 01a0 42E7     		b	.L7
+ 288              	.L29:
+  86:modules/referee/rm_referee.c **** 					break;
+ 289              		.loc 1 86 6 view .LVU53
+ 290 01a2 524B     		ldr	r3, .L42+4
+ 291 01a4 D4F80700 		ldr	r0, [r4, #7]	@ unaligned
+ 292 01a8 D4F80B10 		ldr	r1, [r4, #11]	@ unaligned
+ 293 01ac D4F80F20 		ldr	r2, [r4, #15]	@ unaligned
+ 294 01b0 07C3     		stmia	r3!, {r0, r1, r2}
+ 295 01b2 E27C     		ldrb	r2, [r4, #19]	@ zero_extendqisi2
+ 296 01b4 1A70     		strb	r2, [r3]
+  87:modules/referee/rm_referee.c **** 				case ID_power_heat_data: // 0x0202
+ 297              		.loc 1 87 6 view .LVU54
+ 298 01b6 37E7     		b	.L7
+ 299              	.L28:
+  89:modules/referee/rm_referee.c **** 					break;
+ 300              		.loc 1 89 6 view .LVU55
+ 301 01b8 4B4B     		ldr	r3, .L42
+ 302 01ba D4F807C0 		ldr	ip, [r4, #7]	@ unaligned
+ 303 01be D4F80B00 		ldr	r0, [r4, #11]	@ unaligned
+ 304 01c2 D4F80F10 		ldr	r1, [r4, #15]	@ unaligned
+ 305 01c6 D4F81320 		ldr	r2, [r4, #19]	@ unaligned
+ 306 01ca C3F851C0 		str	ip, [r3, #81]	@ unaligned
+ 307 01ce C3F85500 		str	r0, [r3, #85]	@ unaligned
+ 308 01d2 C3F85910 		str	r1, [r3, #89]	@ unaligned
+ 309 01d6 C3F85D20 		str	r2, [r3, #93]	@ unaligned
+  90:modules/referee/rm_referee.c **** 				case ID_game_robot_pos: // 0x0203
+ 310              		.loc 1 90 6 view .LVU56
+ 311 01da 25E7     		b	.L7
+ 312              	.L27:
+  92:modules/referee/rm_referee.c **** 					break;
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccUOwxyf.s 			page 10
+
+
+ 313              		.loc 1 92 6 view .LVU57
+ 314 01dc 424B     		ldr	r3, .L42
+ 315 01de D4F80700 		ldr	r0, [r4, #7]	@ unaligned
+ 316 01e2 D4F80B10 		ldr	r1, [r4, #11]	@ unaligned
+ 317 01e6 D4F80F20 		ldr	r2, [r4, #15]	@ unaligned
+ 318 01ea C3F86100 		str	r0, [r3, #97]	@ unaligned
+ 319 01ee C3F86510 		str	r1, [r3, #101]	@ unaligned
+ 320 01f2 C3F86920 		str	r2, [r3, #105]	@ unaligned
+  93:modules/referee/rm_referee.c **** 				case ID_buff_musk: // 0x0204
+ 321              		.loc 1 93 6 view .LVU58
+ 322 01f6 17E7     		b	.L7
+ 323              	.L26:
+  95:modules/referee/rm_referee.c **** 					break;
+ 324              		.loc 1 95 6 view .LVU59
+ 325 01f8 3B4B     		ldr	r3, .L42
+ 326 01fa D4F80710 		ldr	r1, [r4, #7]	@ unaligned
+ 327 01fe D4F80B20 		ldr	r2, [r4, #11]	@ unaligned
+ 328 0202 C3F86D10 		str	r1, [r3, #109]	@ unaligned
+ 329 0206 C3F87120 		str	r2, [r3, #113]	@ unaligned
+  96:modules/referee/rm_referee.c **** 				case ID_aerial_robot_energy: // 0x0205
+ 330              		.loc 1 96 6 view .LVU60
+ 331 020a 0DE7     		b	.L7
+ 332              	.L25:
+  98:modules/referee/rm_referee.c **** 					break;
+ 333              		.loc 1 98 6 view .LVU61
+ 334 020c E279     		ldrb	r2, [r4, #7]	@ zero_extendqisi2
+ 335 020e 364B     		ldr	r3, .L42
+ 336 0210 83F87520 		strb	r2, [r3, #117]
+  99:modules/referee/rm_referee.c **** 				case ID_robot_hurt: // 0x0206
+ 337              		.loc 1 99 6 view .LVU62
+ 338 0214 08E7     		b	.L7
+ 339              	.L24:
+ 101:modules/referee/rm_referee.c **** 					break;
+ 340              		.loc 1 101 6 view .LVU63
+ 341 0216 E279     		ldrb	r2, [r4, #7]	@ zero_extendqisi2
+ 342 0218 334B     		ldr	r3, .L42
+ 343 021a 83F87620 		strb	r2, [r3, #118]
+ 102:modules/referee/rm_referee.c **** 				case ID_shoot_data: // 0x0207
+ 344              		.loc 1 102 6 view .LVU64
+ 345 021e 03E7     		b	.L7
+ 346              	.L23:
+ 104:modules/referee/rm_referee.c **** 					break;
+ 347              		.loc 1 104 6 view .LVU65
+ 348 0220 314B     		ldr	r3, .L42
+ 349 0222 D4F80720 		ldr	r2, [r4, #7]	@ unaligned
+ 350 0226 C3F87720 		str	r2, [r3, #119]	@ unaligned
+ 351 022a B4F80B10 		ldrh	r1, [r4, #11]	@ unaligned
+ 352 022e 627B     		ldrb	r2, [r4, #13]	@ zero_extendqisi2
+ 353 0230 A3F87B10 		strh	r1, [r3, #123]	@ unaligned
+ 354 0234 83F87D20 		strb	r2, [r3, #125]
+ 105:modules/referee/rm_referee.c **** 				case ID_projectile_allowance: // 0x0208
+ 355              		.loc 1 105 6 view .LVU66
+ 356 0238 F6E6     		b	.L7
+ 357              	.L22:
+ 107:modules/referee/rm_referee.c **** 					break;
+ 358              		.loc 1 107 6 view .LVU67
+ 359 023a 2B4B     		ldr	r3, .L42
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccUOwxyf.s 			page 11
+
+
+ 360 023c D4F80710 		ldr	r1, [r4, #7]	@ unaligned
+ 361 0240 D4F80B20 		ldr	r2, [r4, #11]	@ unaligned
+ 362 0244 C3F87E10 		str	r1, [r3, #126]	@ unaligned
+ 363 0248 C3F88220 		str	r2, [r3, #130]	@ unaligned
+ 108:modules/referee/rm_referee.c **** 				case ID_rfid_status: // 0x0209
+ 364              		.loc 1 108 6 view .LVU68
+ 365 024c ECE6     		b	.L7
+ 366              	.L21:
+ 110:modules/referee/rm_referee.c **** 					break;
+ 367              		.loc 1 110 6 view .LVU69
+ 368 024e 264B     		ldr	r3, .L42
+ 369 0250 D4F80720 		ldr	r2, [r4, #7]	@ unaligned
+ 370 0254 C3F88620 		str	r2, [r3, #134]	@ unaligned
+ 371 0258 E27A     		ldrb	r2, [r4, #11]	@ zero_extendqisi2
+ 372 025a 83F88A20 		strb	r2, [r3, #138]
+ 111:modules/referee/rm_referee.c **** 				case ID_dart_client_cmd: // 0x020A
+ 373              		.loc 1 111 6 view .LVU70
+ 374 025e E3E6     		b	.L7
+ 375              	.L20:
+ 113:modules/referee/rm_referee.c **** 				 	break;
+ 376              		.loc 1 113 7 view .LVU71
+ 377 0260 214B     		ldr	r3, .L42
+ 378 0262 D4F80720 		ldr	r2, [r4, #7]	@ unaligned
+ 379 0266 C3F88B20 		str	r2, [r3, #139]	@ unaligned
+ 380 026a B4F80B20 		ldrh	r2, [r4, #11]	@ unaligned
+ 381 026e A3F88F20 		strh	r2, [r3, #143]	@ unaligned
+ 114:modules/referee/rm_referee.c **** 				case ID_ground_robot_position: // 0x020B
+ 382              		.loc 1 114 7 view .LVU72
+ 383 0272 D9E6     		b	.L7
+ 384              	.L19:
+ 116:modules/referee/rm_referee.c **** 					break;
+ 385              		.loc 1 116 6 view .LVU73
+ 386 0274 E31D     		adds	r3, r4, #7
+ 387 0276 1E4A     		ldr	r2, .L42+8
+ 388 0278 04F12701 		add	r1, r4, #39
+ 389              	.L33:
+ 390 027c 1D68     		ldr	r5, [r3]	@ unaligned
+ 391 027e D3F804E0 		ldr	lr, [r3, #4]	@ unaligned
+ 392 0282 D3F808C0 		ldr	ip, [r3, #8]	@ unaligned
+ 393 0286 D868     		ldr	r0, [r3, #12]	@ unaligned
+ 394 0288 1560     		str	r5, [r2]	@ unaligned
+ 395 028a C2F804E0 		str	lr, [r2, #4]	@ unaligned
+ 396 028e C2F808C0 		str	ip, [r2, #8]	@ unaligned
+ 397 0292 D060     		str	r0, [r2, #12]	@ unaligned
+ 398 0294 1033     		adds	r3, r3, #16
+ 399 0296 1032     		adds	r2, r2, #16
+ 400 0298 8B42     		cmp	r3, r1
+ 401 029a EFD1     		bne	.L33
+ 402 029c 1B68     		ldr	r3, [r3]	@ unaligned
+ 403 029e 1360     		str	r3, [r2]	@ unaligned
+ 117:modules/referee/rm_referee.c **** 				case ID_radar_mark_progress: // 0x020C
+ 404              		.loc 1 117 6 view .LVU74
+ 405 02a0 C2E6     		b	.L7
+ 406              	.L18:
+ 119:modules/referee/rm_referee.c **** 					break;
+ 407              		.loc 1 119 6 view .LVU75
+ 408 02a2 B4F80720 		ldrh	r2, [r4, #7]	@ unaligned
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccUOwxyf.s 			page 12
+
+
+ 409 02a6 104B     		ldr	r3, .L42
+ 410 02a8 A3F8B920 		strh	r2, [r3, #185]	@ unaligned
+ 120:modules/referee/rm_referee.c **** 				case ID_sentry_info: // 0x020D
+ 411              		.loc 1 120 6 view .LVU76
+ 412 02ac BCE6     		b	.L7
+ 413              	.L17:
+ 122:modules/referee/rm_referee.c **** 					break;
+ 414              		.loc 1 122 6 view .LVU77
+ 415 02ae 0E4B     		ldr	r3, .L42
+ 416 02b0 D4F80720 		ldr	r2, [r4, #7]	@ unaligned
+ 417 02b4 C3F8BB20 		str	r2, [r3, #187]	@ unaligned
+ 418 02b8 B4F80B20 		ldrh	r2, [r4, #11]	@ unaligned
+ 419 02bc A3F8BF20 		strh	r2, [r3, #191]	@ unaligned
+ 123:modules/referee/rm_referee.c **** 				case ID_radar_info: // 0x020E
+ 420              		.loc 1 123 6 view .LVU78
+ 421 02c0 B2E6     		b	.L7
+ 422              	.L15:
+ 125:modules/referee/rm_referee.c **** 					break;
+ 423              		.loc 1 125 6 view .LVU79
+ 424 02c2 E279     		ldrb	r2, [r4, #7]	@ zero_extendqisi2
+ 425 02c4 084B     		ldr	r3, .L42
+ 426 02c6 83F8C120 		strb	r2, [r3, #193]
+ 126:modules/referee/rm_referee.c **** 				case ID_student_interactive: // 0x0301   syhtodo接收代码未测试
+ 427              		.loc 1 126 6 view .LVU80
+ 428 02ca ADE6     		b	.L7
+ 429              	.L32:
+ 128:modules/referee/rm_referee.c **** 					break;
+ 430              		.loc 1 128 6 view .LVU81
+ 431 02cc 094B     		ldr	r3, .L42+12
+ 432 02ce D4F80700 		ldr	r0, [r4, #7]	@ unaligned
+ 433 02d2 D4F80B10 		ldr	r1, [r4, #11]	@ unaligned
+ 434 02d6 03C3     		stmia	r3!, {r0, r1}
+ 435 02d8 B4F80F10 		ldrh	r1, [r4, #15]	@ unaligned
+ 436 02dc 627C     		ldrb	r2, [r4, #17]	@ zero_extendqisi2
+ 437 02de 1980     		strh	r1, [r3]	@ unaligned
+ 438 02e0 9A70     		strb	r2, [r3, #2]
+ 129:modules/referee/rm_referee.c **** 				}
+ 439              		.loc 1 129 6 view .LVU82
+ 440 02e2 A1E6     		b	.L7
+ 441              	.LVL11:
+ 442              	.L36:
+ 443              	.LCFI2:
+ 444              		.cfi_def_cfa_offset 0
+ 445              		.cfi_restore 3
+ 446              		.cfi_restore 4
+ 447              		.cfi_restore 5
+ 448              		.cfi_restore 14
+ 129:modules/referee/rm_referee.c **** 				}
+ 449              		.loc 1 129 6 is_stmt 0 view .LVU83
+ 450 02e4 7047     		bx	lr
+ 451              	.L43:
+ 452 02e6 00BF     		.align	2
+ 453              	.L42:
+ 454 02e8 00000000 		.word	referee_info
+ 455 02ec 44000000 		.word	referee_info+68
+ 456 02f0 91000000 		.word	referee_info+145
+ 457 02f4 E0000000 		.word	referee_info+224
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccUOwxyf.s 			page 13
+
+
+ 458              		.cfi_endproc
+ 459              	.LFE402:
+ 461              		.section	.text.RefereeRxCallback,"ax",%progbits
+ 462              		.align	1
+ 463              		.syntax unified
+ 464              		.thumb
+ 465              		.thumb_func
+ 467              	RefereeRxCallback:
+ 468              	.LFB403:
+ 143:modules/referee/rm_referee.c **** 	DaemonReload(referee_daemon);
+ 469              		.loc 1 143 1 is_stmt 1 view -0
+ 470              		.cfi_startproc
+ 471              		@ args = 0, pretend = 0, frame = 0
+ 472              		@ frame_needed = 0, uses_anonymous_args = 0
+ 473 0000 08B5     		push	{r3, lr}
+ 474              	.LCFI3:
+ 475              		.cfi_def_cfa_offset 8
+ 476              		.cfi_offset 3, -8
+ 477              		.cfi_offset 14, -4
+ 144:modules/referee/rm_referee.c **** 	JudgeReadData(referee_usart_instance->recv_buff);
+ 478              		.loc 1 144 2 view .LVU85
+ 479 0002 044B     		ldr	r3, .L46
+ 480 0004 1868     		ldr	r0, [r3]
+ 481 0006 FFF7FEFF 		bl	DaemonReload
+ 482              	.LVL12:
+ 145:modules/referee/rm_referee.c **** }
+ 483              		.loc 1 145 2 view .LVU86
+ 484 000a 034B     		ldr	r3, .L46+4
+ 485 000c 1868     		ldr	r0, [r3]
+ 486 000e FFF7FEFF 		bl	JudgeReadData
+ 487              	.LVL13:
+ 146:modules/referee/rm_referee.c **** // 裁判系统丢失回调函数,重新初始化裁判系统串口
+ 488              		.loc 1 146 1 is_stmt 0 view .LVU87
+ 489 0012 08BD     		pop	{r3, pc}
+ 490              	.L47:
+ 491              		.align	2
+ 492              	.L46:
+ 493 0014 00000000 		.word	referee_daemon
+ 494 0018 00000000 		.word	referee_usart_instance
+ 495              		.cfi_endproc
+ 496              	.LFE403:
+ 498              		.section	.text.RefereeInit,"ax",%progbits
+ 499              		.align	1
+ 500              		.global	RefereeInit
+ 501              		.syntax unified
+ 502              		.thumb
+ 503              		.thumb_func
+ 505              	RefereeInit:
+ 506              	.LVL14:
+ 507              	.LFB405:
+ 153:modules/referee/rm_referee.c **** 
+ 154:modules/referee/rm_referee.c **** /* 裁判系统通信初始化 */
+ 155:modules/referee/rm_referee.c **** referee_info_t *RefereeInit(UART_HandleTypeDef *referee_usart_handle)
+ 156:modules/referee/rm_referee.c **** {
+ 508              		.loc 1 156 1 is_stmt 1 view -0
+ 509              		.cfi_startproc
+ 510              		@ args = 0, pretend = 0, frame = 24
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccUOwxyf.s 			page 14
+
+
+ 511              		@ frame_needed = 0, uses_anonymous_args = 0
+ 512              		.loc 1 156 1 is_stmt 0 view .LVU89
+ 513 0000 00B5     		push	{lr}
+ 514              	.LCFI4:
+ 515              		.cfi_def_cfa_offset 4
+ 516              		.cfi_offset 14, -4
+ 517 0002 87B0     		sub	sp, sp, #28
+ 518              	.LCFI5:
+ 519              		.cfi_def_cfa_offset 32
+ 157:modules/referee/rm_referee.c **** 	USART_Init_Config_s conf;
+ 520              		.loc 1 157 2 is_stmt 1 view .LVU90
+ 158:modules/referee/rm_referee.c **** 	conf.module_callback = RefereeRxCallback;
+ 521              		.loc 1 158 2 view .LVU91
+ 522              		.loc 1 158 23 is_stmt 0 view .LVU92
+ 523 0004 0E4B     		ldr	r3, .L50
+ 524 0006 0593     		str	r3, [sp, #20]
+ 159:modules/referee/rm_referee.c **** 	conf.usart_handle = referee_usart_handle;
+ 525              		.loc 1 159 2 is_stmt 1 view .LVU93
+ 526              		.loc 1 159 20 is_stmt 0 view .LVU94
+ 527 0008 0490     		str	r0, [sp, #16]
+ 160:modules/referee/rm_referee.c **** 	conf.recv_buff_size = RE_RX_BUFFER_SIZE; // mx 255(u8)
+ 528              		.loc 1 160 2 is_stmt 1 view .LVU95
+ 529              		.loc 1 160 22 is_stmt 0 view .LVU96
+ 530 000a FF23     		movs	r3, #255
+ 531 000c 8DF80C30 		strb	r3, [sp, #12]
+ 161:modules/referee/rm_referee.c **** 	referee_usart_instance = USARTRegister(&conf);
+ 532              		.loc 1 161 2 is_stmt 1 view .LVU97
+ 533              		.loc 1 161 27 is_stmt 0 view .LVU98
+ 534 0010 03A8     		add	r0, sp, #12
+ 535              	.LVL15:
+ 536              		.loc 1 161 27 view .LVU99
+ 537 0012 FFF7FEFF 		bl	USARTRegister
+ 538              	.LVL16:
+ 539              		.loc 1 161 25 discriminator 1 view .LVU100
+ 540 0016 0B4B     		ldr	r3, .L50+4
+ 541 0018 1860     		str	r0, [r3]
+ 162:modules/referee/rm_referee.c **** 
+ 163:modules/referee/rm_referee.c **** 	Daemon_Init_Config_s daemon_conf = {
+ 542              		.loc 1 163 2 is_stmt 1 view .LVU101
+ 543              		.loc 1 163 23 is_stmt 0 view .LVU102
+ 544 001a 0023     		movs	r3, #0
+ 545 001c 0093     		str	r3, [sp]
+ 546 001e 0193     		str	r3, [sp, #4]
+ 547 0020 0293     		str	r3, [sp, #8]
+ 548 0022 1E23     		movs	r3, #30
+ 549 0024 ADF80030 		strh	r3, [sp]	@ movhi
+ 550 0028 074B     		ldr	r3, .L50+8
+ 551 002a 0193     		str	r3, [sp, #4]
+ 552 002c 0290     		str	r0, [sp, #8]
+ 164:modules/referee/rm_referee.c **** 		.callback = RefereeLostCallback,
+ 165:modules/referee/rm_referee.c **** 		.owner_id = referee_usart_instance,
+ 166:modules/referee/rm_referee.c **** 		.reload_count = 30, // 0.3s没有收到数据,则认为丢失,重启串口接收
+ 167:modules/referee/rm_referee.c **** 	};
+ 168:modules/referee/rm_referee.c **** 	referee_daemon = DaemonRegister(&daemon_conf);
+ 553              		.loc 1 168 2 is_stmt 1 view .LVU103
+ 554              		.loc 1 168 19 is_stmt 0 view .LVU104
+ 555 002e 6846     		mov	r0, sp
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccUOwxyf.s 			page 15
+
+
+ 556 0030 FFF7FEFF 		bl	DaemonRegister
+ 557              	.LVL17:
+ 558              		.loc 1 168 17 discriminator 1 view .LVU105
+ 559 0034 054B     		ldr	r3, .L50+12
+ 560 0036 1860     		str	r0, [r3]
+ 169:modules/referee/rm_referee.c **** 
+ 170:modules/referee/rm_referee.c **** 	return &referee_info;
+ 561              		.loc 1 170 2 is_stmt 1 view .LVU106
+ 171:modules/referee/rm_referee.c **** }
+ 562              		.loc 1 171 1 is_stmt 0 view .LVU107
+ 563 0038 0548     		ldr	r0, .L50+16
+ 564 003a 07B0     		add	sp, sp, #28
+ 565              	.LCFI6:
+ 566              		.cfi_def_cfa_offset 4
+ 567              		@ sp needed
+ 568 003c 5DF804FB 		ldr	pc, [sp], #4
+ 569              	.L51:
+ 570              		.align	2
+ 571              	.L50:
+ 572 0040 00000000 		.word	RefereeRxCallback
+ 573 0044 00000000 		.word	referee_usart_instance
+ 574 0048 00000000 		.word	RefereeLostCallback
+ 575 004c 00000000 		.word	referee_daemon
+ 576 0050 00000000 		.word	referee_info
+ 577              		.cfi_endproc
+ 578              	.LFE405:
+ 580              		.section	.text.RefereeSend,"ax",%progbits
+ 581              		.align	1
+ 582              		.global	RefereeSend
+ 583              		.syntax unified
+ 584              		.thumb
+ 585              		.thumb_func
+ 587              	RefereeSend:
+ 588              	.LVL18:
+ 589              	.LFB406:
+ 172:modules/referee/rm_referee.c **** 
+ 173:modules/referee/rm_referee.c **** /**
+ 174:modules/referee/rm_referee.c ****  * @brief 裁判系统数据发送函数
+ 175:modules/referee/rm_referee.c ****  * @param
+ 176:modules/referee/rm_referee.c ****  */
+ 177:modules/referee/rm_referee.c **** void RefereeSend(uint8_t *send, uint16_t tx_len)
+ 178:modules/referee/rm_referee.c **** {
+ 590              		.loc 1 178 1 is_stmt 1 view -0
+ 591              		.cfi_startproc
+ 592              		@ args = 0, pretend = 0, frame = 0
+ 593              		@ frame_needed = 0, uses_anonymous_args = 0
+ 594              		.loc 1 178 1 is_stmt 0 view .LVU109
+ 595 0000 08B5     		push	{r3, lr}
+ 596              	.LCFI7:
+ 597              		.cfi_def_cfa_offset 8
+ 598              		.cfi_offset 3, -8
+ 599              		.cfi_offset 14, -4
+ 600 0002 0A46     		mov	r2, r1
+ 179:modules/referee/rm_referee.c **** 	USARTSend(referee_usart_instance, send, tx_len, USART_TRANSFER_DMA);
+ 601              		.loc 1 179 2 is_stmt 1 view .LVU110
+ 602 0004 0323     		movs	r3, #3
+ 603 0006 0146     		mov	r1, r0
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccUOwxyf.s 			page 16
+
+
+ 604              	.LVL19:
+ 605              		.loc 1 179 2 is_stmt 0 view .LVU111
+ 606 0008 0348     		ldr	r0, .L54
+ 607              	.LVL20:
+ 608              		.loc 1 179 2 view .LVU112
+ 609 000a 0068     		ldr	r0, [r0]
+ 610 000c FFF7FEFF 		bl	USARTSend
+ 611              	.LVL21:
+ 180:modules/referee/rm_referee.c **** 	osDelay(115);
+ 612              		.loc 1 180 2 is_stmt 1 view .LVU113
+ 613 0010 7320     		movs	r0, #115
+ 614 0012 FFF7FEFF 		bl	osDelay
+ 615              	.LVL22:
+ 181:modules/referee/rm_referee.c **** }
+ 616              		.loc 1 181 1 is_stmt 0 view .LVU114
+ 617 0016 08BD     		pop	{r3, pc}
+ 618              	.L55:
+ 619              		.align	2
+ 620              	.L54:
+ 621 0018 00000000 		.word	referee_usart_instance
+ 622              		.cfi_endproc
+ 623              	.LFE406:
+ 625              		.section	.bss.referee_info,"aw",%nobits
+ 626              		.align	2
+ 629              	referee_info:
+ 630 0000 00000000 		.space	236
+ 630      00000000 
+ 630      00000000 
+ 630      00000000 
+ 630      00000000 
+ 631              		.section	.bss.referee_daemon,"aw",%nobits
+ 632              		.align	2
+ 635              	referee_daemon:
+ 636 0000 00000000 		.space	4
+ 637              		.section	.bss.referee_usart_instance,"aw",%nobits
+ 638              		.align	2
+ 641              	referee_usart_instance:
+ 642 0000 00000000 		.space	4
+ 643              		.text
+ 644              	.Letext0:
+ 645              		.file 2 "C:/msys64/mingw64/arm-none-eabi/include/machine/_default_types.h"
+ 646              		.file 3 "C:/msys64/mingw64/arm-none-eabi/include/sys/_stdint.h"
+ 647              		.file 4 "Drivers/CMSIS/Device/ST/STM32H7xx/Include/stm32h723xx.h"
+ 648              		.file 5 "C:/msys64/mingw64/lib/gcc/arm-none-eabi/13.3.0/include/stddef.h"
+ 649              		.file 6 "Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_def.h"
+ 650              		.file 7 "Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_dma.h"
+ 651              		.file 8 "Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_uart.h"
+ 652              		.file 9 "modules/referee/referee_protocol.h"
+ 653              		.file 10 "bsp/usart/bsp_usart.h"
+ 654              		.file 11 "modules/referee/rm_referee.h"
+ 655              		.file 12 "modules/daemon/daemon.h"
+ 656              		.file 13 "Middlewares/Third_Party/FreeRTOS/Source/CMSIS_RTOS/cmsis_os.h"
+ 657              		.file 14 "C:/msys64/mingw64/arm-none-eabi/include/string.h"
+ 658              		.file 15 "modules/referee/crc_ref.h"
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\ccUOwxyf.s 			page 17
+
+
+DEFINED SYMBOLS
+                            *ABS*:00000000 rm_referee.c
+C:\Users\LENOVO\AppData\Local\Temp\ccUOwxyf.s:20     .text.RefereeLostCallback:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\ccUOwxyf.s:25     .text.RefereeLostCallback:00000000 RefereeLostCallback
+C:\Users\LENOVO\AppData\Local\Temp\ccUOwxyf.s:51     .text.RefereeLostCallback:0000000c $d
+C:\Users\LENOVO\AppData\Local\Temp\ccUOwxyf.s:641    .bss.referee_usart_instance:00000000 referee_usart_instance
+C:\Users\LENOVO\AppData\Local\Temp\ccUOwxyf.s:56     .text.JudgeReadData:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\ccUOwxyf.s:61     .text.JudgeReadData:00000000 JudgeReadData
+C:\Users\LENOVO\AppData\Local\Temp\ccUOwxyf.s:162    .text.JudgeReadData:00000070 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccUOwxyf.s:176    .text.JudgeReadData:0000008c $t
+C:\Users\LENOVO\AppData\Local\Temp\ccUOwxyf.s:454    .text.JudgeReadData:000002e8 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccUOwxyf.s:629    .bss.referee_info:00000000 referee_info
+C:\Users\LENOVO\AppData\Local\Temp\ccUOwxyf.s:462    .text.RefereeRxCallback:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\ccUOwxyf.s:467    .text.RefereeRxCallback:00000000 RefereeRxCallback
+C:\Users\LENOVO\AppData\Local\Temp\ccUOwxyf.s:493    .text.RefereeRxCallback:00000014 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccUOwxyf.s:635    .bss.referee_daemon:00000000 referee_daemon
+C:\Users\LENOVO\AppData\Local\Temp\ccUOwxyf.s:499    .text.RefereeInit:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\ccUOwxyf.s:505    .text.RefereeInit:00000000 RefereeInit
+C:\Users\LENOVO\AppData\Local\Temp\ccUOwxyf.s:572    .text.RefereeInit:00000040 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccUOwxyf.s:581    .text.RefereeSend:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\ccUOwxyf.s:587    .text.RefereeSend:00000000 RefereeSend
+C:\Users\LENOVO\AppData\Local\Temp\ccUOwxyf.s:621    .text.RefereeSend:00000018 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccUOwxyf.s:626    .bss.referee_info:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccUOwxyf.s:632    .bss.referee_daemon:00000000 $d
+C:\Users\LENOVO\AppData\Local\Temp\ccUOwxyf.s:638    .bss.referee_usart_instance:00000000 $d
+
+UNDEFINED SYMBOLS
+USARTServiceInit
+Verify_CRC8_Check_Sum
+Verify_CRC16_Check_Sum
+DaemonReload
+USARTRegister
+DaemonRegister
+USARTSend
+osDelay

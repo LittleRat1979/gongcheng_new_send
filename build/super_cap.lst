@@ -1,0 +1,325 @@
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cc0JxtJj.s 			page 1
+
+
+   1              		.cpu cortex-m7
+   2              		.arch armv7e-m
+   3              		.fpu fpv5-d16
+   4              		.eabi_attribute 28, 1
+   5              		.eabi_attribute 20, 1
+   6              		.eabi_attribute 21, 1
+   7              		.eabi_attribute 23, 3
+   8              		.eabi_attribute 24, 1
+   9              		.eabi_attribute 25, 1
+  10              		.eabi_attribute 26, 1
+  11              		.eabi_attribute 30, 1
+  12              		.eabi_attribute 34, 1
+  13              		.eabi_attribute 18, 4
+  14              		.file	"super_cap.c"
+  15              		.text
+  16              	.Ltext0:
+  17              		.cfi_sections	.debug_frame
+  18              		.file 1 "modules/super_cap/super_cap.c"
+  19              		.section	.text.SuperCapRxCallback,"ax",%progbits
+  20              		.align	1
+  21              		.syntax unified
+  22              		.thumb
+  23              		.thumb_func
+  25              	SuperCapRxCallback:
+  26              	.LVL0:
+  27              	.LFB350:
+   1:modules/super_cap/super_cap.c **** /*
+   2:modules/super_cap/super_cap.c ****  * @Descripttion:
+   3:modules/super_cap/super_cap.c ****  * @version:
+   4:modules/super_cap/super_cap.c ****  * @Author: Chenfu
+   5:modules/super_cap/super_cap.c ****  * @Date: 2022-12-02 21:32:47
+   6:modules/super_cap/super_cap.c ****  * @LastEditTime: 2022-12-05 15:29:49
+   7:modules/super_cap/super_cap.c ****  */
+   8:modules/super_cap/super_cap.c **** #include "super_cap.h"
+   9:modules/super_cap/super_cap.c **** #include "memory.h"
+  10:modules/super_cap/super_cap.c **** #include "stdlib.h"
+  11:modules/super_cap/super_cap.c **** 
+  12:modules/super_cap/super_cap.c **** static SuperCapInstance *super_cap_instance = NULL; // 可以由app保存此指针
+  13:modules/super_cap/super_cap.c **** 
+  14:modules/super_cap/super_cap.c **** static void SuperCapRxCallback(CANInstance *_instance)
+  15:modules/super_cap/super_cap.c **** {
+  28              		.loc 1 15 1 view -0
+  29              		.cfi_startproc
+  30              		@ args = 0, pretend = 0, frame = 0
+  31              		@ frame_needed = 0, uses_anonymous_args = 0
+  32              		@ link register save eliminated.
+  16:modules/super_cap/super_cap.c ****     uint16_t *rxbuff;
+  33              		.loc 1 16 5 view .LVU1
+  17:modules/super_cap/super_cap.c ****     SuperCap_Msg_s *Msg;
+  34              		.loc 1 17 5 view .LVU2
+  18:modules/super_cap/super_cap.c ****     rxbuff = (uint16_t*)_instance->rx_buff;
+  35              		.loc 1 18 5 view .LVU3
+  19:modules/super_cap/super_cap.c ****     Msg = &super_cap_instance->cap_msg;
+  36              		.loc 1 19 5 view .LVU4
+  37              		.loc 1 19 30 is_stmt 0 view .LVU5
+  38 0000 1B4B     		ldr	r3, .L2
+  39 0002 1B68     		ldr	r3, [r3]
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cc0JxtJj.s 			page 2
+
+
+  40              	.LVL1:
+  20:modules/super_cap/super_cap.c ****     Msg->vol = rxbuff[0] / 100.f;
+  41              		.loc 1 20 5 is_stmt 1 view .LVU6
+  42              		.loc 1 20 22 is_stmt 0 view .LVU7
+  43 0004 028F     		ldrh	r2, [r0, #56]
+  44 0006 06EE902A 		vmov	s13, r2	@ int
+  45              		.loc 1 20 26 view .LVU8
+  46 000a F8EEE66A 		vcvt.f32.s32	s13, s13
+  47 000e 9FED197A 		vldr.32	s14, .L2+4
+  48 0012 C6EE877A 		vdiv.f32	s15, s13, s14
+  49              		.loc 1 20 14 view .LVU9
+  50 0016 FCEEE77A 		vcvt.u32.f32	s15, s15
+  51 001a 17EE902A 		vmov	r2, s15	@ int
+  52 001e 9A80     		strh	r2, [r3, #4]	@ unaligned
+  21:modules/super_cap/super_cap.c ****     Msg->cvol = rxbuff[1] / 100.f;
+  53              		.loc 1 21 5 is_stmt 1 view .LVU10
+  54              		.loc 1 21 23 is_stmt 0 view .LVU11
+  55 0020 428F     		ldrh	r2, [r0, #58]
+  56 0022 06EE902A 		vmov	s13, r2	@ int
+  57              		.loc 1 21 27 view .LVU12
+  58 0026 F8EEE66A 		vcvt.f32.s32	s13, s13
+  59 002a C6EE877A 		vdiv.f32	s15, s13, s14
+  60              		.loc 1 21 15 view .LVU13
+  61 002e FCEEE77A 		vcvt.u32.f32	s15, s15
+  62 0032 17EE902A 		vmov	r2, s15	@ int
+  63 0036 DA80     		strh	r2, [r3, #6]	@ unaligned
+  22:modules/super_cap/super_cap.c ****     Msg->current = rxbuff[2] / 10.f;
+  64              		.loc 1 22 5 is_stmt 1 view .LVU14
+  65              		.loc 1 22 26 is_stmt 0 view .LVU15
+  66 0038 828F     		ldrh	r2, [r0, #60]
+  67 003a 06EE902A 		vmov	s13, r2	@ int
+  68              		.loc 1 22 30 view .LVU16
+  69 003e F8EEE66A 		vcvt.f32.s32	s13, s13
+  70 0042 B2EE046A 		vmov.f32	s12, #1.0e+1
+  71 0046 C6EE867A 		vdiv.f32	s15, s13, s12
+  72              		.loc 1 22 18 view .LVU17
+  73 004a FCEEE77A 		vcvt.u32.f32	s15, s15
+  74 004e 17EE902A 		vmov	r2, s15	@ int
+  75 0052 1A81     		strh	r2, [r3, #8]	@ unaligned
+  23:modules/super_cap/super_cap.c ****     Msg->power = rxbuff[3] / 100.f;
+  76              		.loc 1 23 5 is_stmt 1 view .LVU18
+  77              		.loc 1 23 24 is_stmt 0 view .LVU19
+  78 0054 C28F     		ldrh	r2, [r0, #62]
+  79 0056 06EE902A 		vmov	s13, r2	@ int
+  80              		.loc 1 23 28 view .LVU20
+  81 005a F8EEE66A 		vcvt.f32.s32	s13, s13
+  82 005e C6EE877A 		vdiv.f32	s15, s13, s14
+  83              		.loc 1 23 16 view .LVU21
+  84 0062 FCEEE77A 		vcvt.u32.f32	s15, s15
+  85 0066 17EE902A 		vmov	r2, s15	@ int
+  86 006a 5A81     		strh	r2, [r3, #10]	@ unaligned
+  24:modules/super_cap/super_cap.c **** }
+  87              		.loc 1 24 1 view .LVU22
+  88 006c 7047     		bx	lr
+  89              	.L3:
+  90 006e 00BF     		.align	2
+  91              	.L2:
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cc0JxtJj.s 			page 3
+
+
+  92 0070 00000000 		.word	super_cap_instance
+  93 0074 0000C842 		.word	1120403456
+  94              		.cfi_endproc
+  95              	.LFE350:
+  97              		.section	.text.SuperCapInit,"ax",%progbits
+  98              		.align	1
+  99              		.global	SuperCapInit
+ 100              		.syntax unified
+ 101              		.thumb
+ 102              		.thumb_func
+ 104              	SuperCapInit:
+ 105              	.LVL2:
+ 106              	.LFB351:
+  25:modules/super_cap/super_cap.c **** 
+  26:modules/super_cap/super_cap.c **** SuperCapInstance *SuperCapInit(SuperCap_Init_Config_s *supercap_config)
+  27:modules/super_cap/super_cap.c **** {
+ 107              		.loc 1 27 1 is_stmt 1 view -0
+ 108              		.cfi_startproc
+ 109              		@ args = 0, pretend = 0, frame = 0
+ 110              		@ frame_needed = 0, uses_anonymous_args = 0
+ 111              		.loc 1 27 1 is_stmt 0 view .LVU24
+ 112 0000 70B5     		push	{r4, r5, r6, lr}
+ 113              	.LCFI0:
+ 114              		.cfi_def_cfa_offset 16
+ 115              		.cfi_offset 4, -16
+ 116              		.cfi_offset 5, -12
+ 117              		.cfi_offset 6, -8
+ 118              		.cfi_offset 14, -4
+ 119 0002 0546     		mov	r5, r0
+  28:modules/super_cap/super_cap.c ****     super_cap_instance = (SuperCapInstance *)malloc(sizeof(SuperCapInstance));
+ 120              		.loc 1 28 5 is_stmt 1 view .LVU25
+ 121              		.loc 1 28 46 is_stmt 0 view .LVU26
+ 122 0004 0C20     		movs	r0, #12
+ 123              	.LVL3:
+ 124              		.loc 1 28 46 view .LVU27
+ 125 0006 FFF7FEFF 		bl	malloc
+ 126              	.LVL4:
+ 127 000a 0446     		mov	r4, r0
+ 128              		.loc 1 28 24 discriminator 1 view .LVU28
+ 129 000c 064E     		ldr	r6, .L6
+ 130 000e 3060     		str	r0, [r6]
+  29:modules/super_cap/super_cap.c ****     memset(super_cap_instance, 0, sizeof(SuperCapInstance));
+ 131              		.loc 1 29 5 is_stmt 1 view .LVU29
+ 132 0010 0023     		movs	r3, #0
+ 133 0012 0360     		str	r3, [r0]	@ unaligned
+ 134 0014 4360     		str	r3, [r0, #4]	@ unaligned
+ 135 0016 8360     		str	r3, [r0, #8]	@ unaligned
+  30:modules/super_cap/super_cap.c ****     
+  31:modules/super_cap/super_cap.c ****     supercap_config->can_config.can_module_callback = SuperCapRxCallback;
+ 136              		.loc 1 31 5 view .LVU30
+ 137              		.loc 1 31 53 is_stmt 0 view .LVU31
+ 138 0018 044B     		ldr	r3, .L6+4
+ 139 001a EB60     		str	r3, [r5, #12]
+  32:modules/super_cap/super_cap.c ****     super_cap_instance->can_ins = CANRegister(&supercap_config->can_config);
+ 140              		.loc 1 32 5 is_stmt 1 view .LVU32
+ 141              		.loc 1 32 35 is_stmt 0 view .LVU33
+ 142 001c 2846     		mov	r0, r5
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cc0JxtJj.s 			page 4
+
+
+ 143 001e FFF7FEFF 		bl	CANRegister
+ 144              	.LVL5:
+ 145              		.loc 1 32 33 discriminator 1 view .LVU34
+ 146 0022 2060     		str	r0, [r4]
+  33:modules/super_cap/super_cap.c ****     return super_cap_instance;
+ 147              		.loc 1 33 5 is_stmt 1 view .LVU35
+  34:modules/super_cap/super_cap.c **** }
+ 148              		.loc 1 34 1 is_stmt 0 view .LVU36
+ 149 0024 3068     		ldr	r0, [r6]
+ 150 0026 70BD     		pop	{r4, r5, r6, pc}
+ 151              	.LVL6:
+ 152              	.L7:
+ 153              		.loc 1 34 1 view .LVU37
+ 154              		.align	2
+ 155              	.L6:
+ 156 0028 00000000 		.word	super_cap_instance
+ 157 002c 00000000 		.word	SuperCapRxCallback
+ 158              		.cfi_endproc
+ 159              	.LFE351:
+ 161              		.section	.text.SuperCapSend,"ax",%progbits
+ 162              		.align	1
+ 163              		.global	SuperCapSend
+ 164              		.syntax unified
+ 165              		.thumb
+ 166              		.thumb_func
+ 168              	SuperCapSend:
+ 169              	.LVL7:
+ 170              	.LFB352:
+  35:modules/super_cap/super_cap.c **** 
+  36:modules/super_cap/super_cap.c **** void SuperCapSend(SuperCapInstance *instance, uint8_t *data)
+  37:modules/super_cap/super_cap.c **** {
+ 171              		.loc 1 37 1 is_stmt 1 view -0
+ 172              		.cfi_startproc
+ 173              		@ args = 0, pretend = 0, frame = 0
+ 174              		@ frame_needed = 0, uses_anonymous_args = 0
+ 175              		.loc 1 37 1 is_stmt 0 view .LVU39
+ 176 0000 08B5     		push	{r3, lr}
+ 177              	.LCFI1:
+ 178              		.cfi_def_cfa_offset 8
+ 179              		.cfi_offset 3, -8
+ 180              		.cfi_offset 14, -4
+  38:modules/super_cap/super_cap.c ****     memcpy(instance->can_ins->tx_buff, data, 8);
+ 181              		.loc 1 38 5 is_stmt 1 view .LVU40
+ 182              		.loc 1 38 20 is_stmt 0 view .LVU41
+ 183 0002 0368     		ldr	r3, [r0]
+ 184              		.loc 1 38 5 view .LVU42
+ 185 0004 D1F800C0 		ldr	ip, [r1]	@ unaligned
+ 186 0008 4A68     		ldr	r2, [r1, #4]	@ unaligned
+ 187 000a C3F830C0 		str	ip, [r3, #48]	@ unaligned
+ 188 000e 5A63     		str	r2, [r3, #52]	@ unaligned
+  39:modules/super_cap/super_cap.c ****     CANTransmit(instance->can_ins,1);
+ 189              		.loc 1 39 5 is_stmt 1 view .LVU43
+ 190 0010 B7EE000A 		vmov.f32	s0, #1.0e+0
+ 191 0014 0068     		ldr	r0, [r0]
+ 192              	.LVL8:
+ 193              		.loc 1 39 5 is_stmt 0 view .LVU44
+ 194 0016 FFF7FEFF 		bl	CANTransmit
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cc0JxtJj.s 			page 5
+
+
+ 195              	.LVL9:
+  40:modules/super_cap/super_cap.c **** }
+ 196              		.loc 1 40 1 view .LVU45
+ 197 001a 08BD     		pop	{r3, pc}
+ 198              		.cfi_endproc
+ 199              	.LFE352:
+ 201              		.section	.text.SuperCapGet,"ax",%progbits
+ 202              		.align	1
+ 203              		.global	SuperCapGet
+ 204              		.syntax unified
+ 205              		.thumb
+ 206              		.thumb_func
+ 208              	SuperCapGet:
+ 209              	.LVL10:
+ 210              	.LFB353:
+  41:modules/super_cap/super_cap.c **** 
+  42:modules/super_cap/super_cap.c **** SuperCap_Msg_s SuperCapGet(SuperCapInstance *instance)
+  43:modules/super_cap/super_cap.c **** {
+ 211              		.loc 1 43 1 is_stmt 1 view -0
+ 212              		.cfi_startproc
+ 213              		@ args = 0, pretend = 0, frame = 0
+ 214              		@ frame_needed = 0, uses_anonymous_args = 0
+ 215              		@ link register save eliminated.
+ 216              		.loc 1 43 1 is_stmt 0 view .LVU47
+ 217 0000 0246     		mov	r2, r0
+  44:modules/super_cap/super_cap.c ****     return instance->cap_msg;
+ 218              		.loc 1 44 5 is_stmt 1 view .LVU48
+ 219              		.loc 1 44 20 is_stmt 0 view .LVU49
+ 220 0002 0B1D     		adds	r3, r1, #4
+ 221 0004 03CB     		ldmia	r3!, {r0, r1}
+ 222              	.LVL11:
+ 223              		.loc 1 44 20 view .LVU50
+ 224 0006 1060     		str	r0, [r2]	@ unaligned
+ 225 0008 5160     		str	r1, [r2, #4]	@ unaligned
+  45:modules/super_cap/super_cap.c **** }...
+ 226              		.loc 1 45 1 view .LVU51
+ 227 000a 1046     		mov	r0, r2
+ 228 000c 7047     		bx	lr
+ 229              		.cfi_endproc
+ 230              	.LFE353:
+ 232              		.section	.bss.super_cap_instance,"aw",%nobits
+ 233              		.align	2
+ 236              	super_cap_instance:
+ 237 0000 00000000 		.space	4
+ 238              		.text
+ 239              	.Letext0:
+ 240              		.file 2 "C:/msys64/mingw64/arm-none-eabi/include/machine/_default_types.h"
+ 241              		.file 3 "C:/msys64/mingw64/arm-none-eabi/include/sys/_stdint.h"
+ 242              		.file 4 "Drivers/CMSIS/Device/ST/STM32H7xx/Include/stm32h723xx.h"
+ 243              		.file 5 "Drivers/CMSIS/Device/ST/STM32H7xx/Include/stm32h7xx.h"
+ 244              		.file 6 "C:/msys64/mingw64/lib/gcc/arm-none-eabi/13.3.0/include/stddef.h"
+ 245              		.file 7 "Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_def.h"
+ 246              		.file 8 "Drivers/STM32H7xx_HAL_Driver/Inc/stm32h7xx_hal_fdcan.h"
+ 247              		.file 9 "bsp/can/bsp_can.h"
+ 248              		.file 10 "modules/super_cap/super_cap.h"
+ 249              		.file 11 "C:/msys64/mingw64/arm-none-eabi/include/string.h"
+ 250              		.file 12 "C:/msys64/mingw64/arm-none-eabi/include/stdlib.h"
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cc0JxtJj.s 			page 6
+
+
+ARM GAS  C:\Users\LENOVO\AppData\Local\Temp\cc0JxtJj.s 			page 7
+
+
+DEFINED SYMBOLS
+                            *ABS*:00000000 super_cap.c
+C:\Users\LENOVO\AppData\Local\Temp\cc0JxtJj.s:20     .text.SuperCapRxCallback:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\cc0JxtJj.s:25     .text.SuperCapRxCallback:00000000 SuperCapRxCallback
+C:\Users\LENOVO\AppData\Local\Temp\cc0JxtJj.s:92     .text.SuperCapRxCallback:00000070 $d
+C:\Users\LENOVO\AppData\Local\Temp\cc0JxtJj.s:236    .bss.super_cap_instance:00000000 super_cap_instance
+C:\Users\LENOVO\AppData\Local\Temp\cc0JxtJj.s:98     .text.SuperCapInit:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\cc0JxtJj.s:104    .text.SuperCapInit:00000000 SuperCapInit
+C:\Users\LENOVO\AppData\Local\Temp\cc0JxtJj.s:156    .text.SuperCapInit:00000028 $d
+C:\Users\LENOVO\AppData\Local\Temp\cc0JxtJj.s:162    .text.SuperCapSend:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\cc0JxtJj.s:168    .text.SuperCapSend:00000000 SuperCapSend
+C:\Users\LENOVO\AppData\Local\Temp\cc0JxtJj.s:202    .text.SuperCapGet:00000000 $t
+C:\Users\LENOVO\AppData\Local\Temp\cc0JxtJj.s:208    .text.SuperCapGet:00000000 SuperCapGet
+C:\Users\LENOVO\AppData\Local\Temp\cc0JxtJj.s:233    .bss.super_cap_instance:00000000 $d
+
+UNDEFINED SYMBOLS
+malloc
+CANRegister
+CANTransmit
